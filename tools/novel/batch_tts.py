@@ -22,7 +22,7 @@ MAX_CHARS  = 250             # Số ký tự tối đa mỗi chunk (giảm để
 def load_tts():
     from vieneu import Vieneu
     print("🔄 Đang tải model VieNeu v3 Turbo (int8)...")
-    tts = Vieneu(model="VieNeu-TTS-v3-Turbo (int8)")
+    tts = Vieneu(mode="v3turbo")
     voices = tts.list_preset_voices()
     print(f"✅ Sẵn sàng. {len(voices)} giọng khả dụng.")
     return tts

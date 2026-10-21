@@ -96,7 +96,7 @@ def main():
         sys.exit(1)
 
     from vieneu import Vieneu
-    tts = Vieneu(model="VieNeu-TTS-v3-Turbo (int8)")
+    tts = Vieneu(mode="v3turbo")
 
     chunk_text = args.custom_text.strip() if args.custom_text else chunks[target_idx]
     chunk_wav_path = os.path.join(c_dir, f"chunk_{target_idx}.wav")

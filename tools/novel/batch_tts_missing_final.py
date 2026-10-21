@@ -76,7 +76,7 @@ def main():
     print(f"🎙️ BẮT ĐẦU TẠO AUDIO VIENEU-TTS CHO 3 CHƯƠNG THIẾU CUỐI CÙNG ({MISSING_CHAPTERS})...", flush=True)
 
     print("🔄 Loading VieNeu-TTS-v3-Turbo (int8)...", flush=True)
-    tts_model = Vieneu(model="VieNeu-TTS-v3-Turbo (int8)")
+    tts_model = Vieneu(mode="v3turbo")
     print("✅ Model loaded successfully.", flush=True)
 
     for txt_path in all_files:

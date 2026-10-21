@@ -82,7 +82,7 @@ def main():
         sys.exit(1)
 
     from vieneu import Vieneu
-    tts = Vieneu(model="VieNeu-TTS-v3-Turbo (int8)")
+    tts = Vieneu(mode="v3turbo")
 
     text = Path(txt_path).read_text(encoding="utf-8")
     chunks = split_text(text, MAX_CHARS)
