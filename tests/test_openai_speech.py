@@ -3,7 +3,6 @@ stream slots, health, auth and the listening address. ``Engine.__init__`` runs
 for real."""
 import gc
 import logging
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -80,7 +79,7 @@ def test_unread_response_still_frees_its_slot(eng):
 
 
 @pytest.mark.parametrize("field, value", [
-    ("top_k", 10 ** 30),          # overflowed the GPU scheduler's int64 slot and killed it
+    ("top_k", 10 ** 30),
     ("top_k", 0),
     ("temperature", 5.0),
     ("top_p", 0.0),
@@ -116,12 +115,11 @@ def test_new_voice_is_enrolled(client, eng):
     assert eng.tts.enrolled == ["Giọng của tôi"]
 
 
-def test_dead_scheduler_fails_health_and_new_requests(client, eng):
-    assert client.get("/health").status_code == 200
-    eng.sched = SimpleNamespace(error=RuntimeError("worker died"))
+def test_cpu_health_and_stream_admission(client, eng):
     r = client.get("/health")
-    assert r.status_code == 503 and r.json()["status"] == "error"
-    assert _speech(client).status_code == 503
+    assert r.status_code == 200 and r.json()["backend"] == "onnx"
+    assert eng.max_streams == 1 and not hasattr(eng, "sched")
+    assert _speech(client).status_code == 200
     assert eng.active == 0 and eng.waiting == 0
 
 

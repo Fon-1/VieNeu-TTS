@@ -1,17 +1,15 @@
 SHELL := /bin/bash
 
-.PHONY: help setup setup-gpu setup-cpu setup-finetune demo run stream docker-cpu docker-gpu docker-build-cpu docker-build-gpu check clean uv
+.PHONY: help setup setup-cpu setup-finetune demo run stream docker-cpu docker-build-cpu check clean uv
 
 help:
 	@echo "Targets:"
-	@echo "  make check          - check toolchain (python>=3.10, uv, docker, gpu, .env...)"
+	@echo "  make check          - check toolchain (python>=3.10, uv, docker, .env...)"
 	@echo "  make setup          - torch-free install: v3 Turbo (ONNX) + v3 Nano on CPU"
-	@echo "  make setup-gpu      - + torch/transformers: v3 Turbo on CUDA (uv sync --extra cuda)"
 	@echo "  make setup-finetune - + peft/accelerate: LoRA fine-tuning (uv sync --extra finetune)"
 	@echo "  make run            - run Gradio UI (alias for 'make demo')"
 	@echo "  make stream         - run v3 Turbo CPU streaming demo (apps/web_stream.py)"
 	@echo "  make docker-cpu     - docker compose --profile cpu (Web UI, torch-free)"
-	@echo "  make docker-gpu     - docker compose --profile gpu (Web UI, CUDA)"
 	@echo "  make clean          - clean artifacts (.venv, cache, ...)"
 	@echo "  make uv            - install uv (standalone)"
 
@@ -79,9 +77,6 @@ setup: check-install-prereqs
 
 setup-cpu: setup
 
-setup-gpu: check-install-prereqs
-	uv sync --extra cuda
-
 setup-finetune: check-install-prereqs
 	uv sync --extra finetune
 
@@ -99,16 +94,8 @@ docker-cpu:
 	if [ ! -f .env ] && [ -f .env.example ]; then cp .env.example .env; echo ">> Created .env from .env.example"; fi; \
 	docker compose -f docker/docker-compose.yml --profile cpu up
 
-docker-gpu:
-	@set -euo pipefail; \
-	if [ ! -f .env ] && [ -f .env.example ]; then cp .env.example .env; echo ">> Created .env from .env.example"; fi; \
-	docker compose -f docker/docker-compose.yml --profile gpu up
-
 docker-build-cpu:
 	docker build -t pnnbao/vieneu-tts:cpu -f docker/Dockerfile.cpu .
-
-docker-build-gpu:
-	docker build -t pnnbao/vieneu-tts:gpu -f docker/Dockerfile.gpu .
 
 # --- Environment/version checks ---
 check:
@@ -155,33 +142,6 @@ check:
 	  echo -e "$${C_GREEN}[OK]$${C_RESET} .env file found"; \
 	else \
 	  echo -e "$${C_YELLOW}[WARNING]$${C_RESET} .env file not found (will be created from .env.example when running docker-* targets)."; \
-	fi; \
-	echo; \
-	echo -e "$${C_CYAN}== GPU ==$${C_RESET}"; \
-	echo "Detected your GPUs (System):"; \
-	IS_WINDOWS=false; \
-	if [[ "$$OSTYPE" == "msys" || "$$OSTYPE" == "cygwin" || "$$OSTYPE" == "win32" ]]; then IS_WINDOWS=true; fi; \
-	if [ "$$IS_WINDOWS" = true ]; then \
-	    powershell "Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name" || echo "Could not list GPUs"; \
-	elif [[ "$$OSTYPE" == "darwin"* ]]; then \
-	    system_profiler SPDisplaysDataType | grep "Chipset Model" | sed 's/.*Chipset Model: //' || echo "Could not list GPUs"; \
-	elif command -v lspci >/dev/null 2>&1; then \
-	    lspci | grep -i 'vga\|3d\|display' || echo "No GPUs found via lspci"; \
-	else \
-	    echo "Universal GPU detection not supported on this OS/Toolchain."; \
-	fi; \
-	echo; \
-	if command -v nvidia-smi >/dev/null 2>&1; then \
-	  echo -e "$${C_GREEN}[OK]$${C_RESET} NVIDIA GPU detected"; \
-	  nvidia-smi --query-gpu=driver_version --format=csv,noheader | head -n 1; \
-	  echo "CUDA Version (Driver):"; \
-	  nvidia-smi --query-gpu=cuda_version --format=csv,noheader | head -n 1 || echo "N/A"; \
-	  echo "CUDA Toolkit (nvcc):"; \
-	  nvcc --version | grep release | sed 's/.*release //' | sed 's/,.*//' || echo -e "$${C_YELLOW}[WARNING] Not found$${C_RESET}"; \
-	  echo "GPU(s):"; \
-	  nvidia-smi --query-gpu=index,name,memory.total --format=csv,noheader | while read line; do echo "  GPU $$line"; done || nvidia-smi -L; \
-	else \
-	  echo -e "$${C_BLUE}[INFO]$${C_RESET} nvidia-smi not found (OK for CPU-only mode)."; \
 	fi; \
 	echo; \
 	echo -e "$${C_CYAN}== Repo files ==$${C_RESET}"; \

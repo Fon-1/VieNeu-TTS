@@ -61,7 +61,7 @@ _MIN_FRAMES = 2
 
 
 class _Dev:
-    """So callers' ``engine.device.type == "cuda"`` checks work (always CPU here)."""
+    """CPU device descriptor shared by application status displays."""
     type = "cpu"
 
 

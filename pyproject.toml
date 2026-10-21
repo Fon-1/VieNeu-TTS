@@ -13,7 +13,7 @@ override-dependencies = [
     "nvidia-nccl-cu12; sys_platform == 'linux'",
 ]
 # uv mặc định cài nhóm `dev`; đặt rỗng để `uv sync` chỉ cài core torch-free.
-# Muốn dev/test: `uv sync --group dev`. Muốn GPU: `uv sync --extra cuda`
+# Muốn dev/test: `uv sync --group dev`. GPU chỉ dành cho `--extra finetune`.
 default-groups = []
 
 [[tool.uv.index]]
@@ -59,7 +59,7 @@ authors = [
 ]
 requires-python = ">=3.10"
 # Minimal, TORCH-FREE core. `pip install vieneu` runs VieNeu-TTS v3 Turbo on CPU
-# via ONNX Runtime. GPU (v3 Turbo PyTorch backend): `pip install vieneu[cuda]`.
+# via ONNX Runtime. PyTorch/CUDA dependencies are reserved for fine-tuning.
 dependencies = [
     "sea-g2p>=0.9.1", # phonemizer (Rust, torch-free) — cần hàm punc_norm() (>=0.7.11)
     "onnxruntime>=1.20.0", # runs the v3 transformers + MOSS codec
@@ -96,15 +96,6 @@ pdf = [
 # Install with: pip install vieneu[watermark]
 watermark = [
     "resemble-perth>=1.0.1",
-]
-
-# v3 Turbo on CUDA (PyTorch backend) — what the docker/Dockerfile.gpu image installs.
-# Install with: uv sync --extra cuda   (or: pip install vieneu[cuda])
-cuda = [
-    "transformers",
-    "safetensors",
-    "torch==2.8.0",
-    "torchaudio==2.8.0",
 ]
 
 # LoRA fine-tuning of v3 Turbo (finetune/): GPU only.

@@ -1,15 +1,10 @@
 """
-VieNeu-TTS v3 Turbo — model definition (inference).
+VieNeu-TTS v3 Turbo — PyTorch model definition for fine-tuning.
 ===================================================
 Defines the network that turns text + a reference voice into audio tokens:
 a Qwen3 semantic backbone followed by a small acoustic decoder that emits the
-16 residual-VQ codes per frame. For synthesis you do not call this module
-directly — use ``VieNeuTTSv3Turbo`` in ``inference_v3_turbo`` (or the
-``Vieneu(mode="v3turbo")`` wrapper), which drives the backbone's KV cache and
-``decode_one_frame`` for you.
-
-This distribution ships the model for inference only. The training objective,
-target/label construction, and data pipeline are not part of this package.
+16 residual-VQ codes per frame. The runtime uses ONNX CPU graphs instead.
+Training objectives, labels and data loading live in ``finetune/``.
 
 Credits
 -------

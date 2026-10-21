@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import sys
-import subprocess
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,14 +22,10 @@ OPTIONS = {
 
 
 def prepare_device(device):
-    """Keep DLL directory handles alive for the lifetime of a Windows CUDA run."""
-    handles = []
-    if device == "cuda" and os.name == "nt":
-        dirs = sorted((ROOT / "bench" / ".cache" / "asr-python" / "nvidia").glob("*/bin"))
-        for directory in dirs:
-            handles.append(os.add_dll_directory(str(directory)))
-        os.environ["PATH"] = os.pathsep.join(map(str, dirs)) + os.pathsep + os.environ.get("PATH", "")
-    return handles
+    """New benchmark runs are CPU-only; historical GPU sidecars are unchanged."""
+    if device != "cpu":
+        raise ValueError("ASR benchmark supports only CPU")
+    return []
 
 
 def fingerprint(value):
@@ -73,18 +68,14 @@ def transcribe(args):
     if not (root / "model.bin").is_file():
         raise ValueError("A downloaded, pinned CTranslate2 model directory is required")
     _dll_handles = prepare_device(args.device)
-    compute_type = "int8_float16" if args.device == "cuda" else "int8"
+    compute_type = "int8"
     packages = ["faster-whisper", "ctranslate2", "numpy", "soxr", "soundfile",
                 "tokenizers", "huggingface-hub", "av"]
-    if args.device == "cuda" and os.name == "nt":
-        packages += ["nvidia-cublas-cu12", "nvidia-cudnn-cu12", "nvidia-cuda-nvrtc-cu12"]
     identity = {
         "protocol": "asr-ct2-v2", "engine": "faster-whisper/CTranslate2",
         "model": "Whisper large-v3", "model_revision": root.name,
         "device": args.device, "device_index": 0, "compute_type": compute_type, "threads": args.threads,
-        "accelerator": subprocess.check_output(
-            ["nvidia-smi", "--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"],
-            text=True).splitlines()[0] if args.device == "cuda" else None,
+        "accelerator": None,
         "workers": 1, "max_segment_seconds": 28,
         "padding": "faster-whisper standard 30-second mel context",
         "options": OPTIONS,
@@ -214,7 +205,7 @@ def main():
     p.set_defaults(func=transcribe)
     p.add_argument("--model-dir", required=True, type=Path)
     p.add_argument("--threads", type=int, default=6)
-    p.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    p.add_argument("--device", choices=("cpu",), default="cpu")
     p.add_argument("--cache", type=Path, default=ROOT / "bench" / ".cache" / "asr_ct2")
     p.add_argument("--runs", nargs="+", required=True)
     p = sub.add_parser("report")

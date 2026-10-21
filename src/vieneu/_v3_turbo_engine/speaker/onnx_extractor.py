@@ -38,13 +38,11 @@ class OnnxSpeakerEncoder:
     ):
         import onnxruntime as ort
 
-        if providers is None:
-            avail = set(ort.get_available_providers())
-            if "cuda" in str(device).lower() and "CUDAExecutionProvider" in avail:
-                providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
-            else:
-                providers = ["CPUExecutionProvider"]
-        self.session = ort.InferenceSession(onnx_path, sess_options, providers=list(providers))
+        if device not in ("auto", "cpu"):
+            raise ValueError("Speaker encoder supports only CPU")
+        if providers is not None and list(providers) != ["CPUExecutionProvider"]:
+            raise ValueError("Speaker encoder requires CPUExecutionProvider")
+        self.session = ort.InferenceSession(onnx_path, sess_options, providers=["CPUExecutionProvider"])
         self.input_name = self.session.get_inputs()[0].name    # "input"
         self.output_name = self.session.get_outputs()[0].name  # "output"
         self.max_seconds = float(max_seconds)

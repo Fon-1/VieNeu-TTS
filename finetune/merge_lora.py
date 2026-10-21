@@ -1,11 +1,14 @@
-"""Merge a LoRA adapter into the base weights and export a ready-to-use model folder.
+"""Merge a LoRA adapter into the base weights and export a PyTorch checkpoint.
 
     uv run python finetune/merge_lora.py --adapter finetune/output/my_voice/adapter --out finetune/output/my_voice/merged
     # optional: --push-to-hub your-name/VieNeu-TTS-v3-Turbo-my-voice [--private]
 
-The output folder mirrors the official repo layout, so it works as
-``Vieneu(mode="v3turbo", backbone_repo="finetune/output/my_voice/merged")`` on the
-PyTorch/GPU backend, or as ``backbone_repo="your-name/…"`` after pushing it to the Hub.
+The output contains PyTorch safetensors, not an ONNX backbone. This CPU-only fork
+cannot load it directly with ``Vieneu(backbone_repo=...)``. Export the merged
+prefill/decode_step/acoustic_cached graphs, shared weights, heads/embeddings and
+matching config/tokenizer separately, then validate fp32 (and any quantization).
+Copied speaker/denoiser ONNX files do not convert the merged LoRA weights.
+Uploading the checkpoint to the Hub does not perform this export.
 """
 from __future__ import annotations
 

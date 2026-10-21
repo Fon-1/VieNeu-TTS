@@ -143,10 +143,9 @@ def srt_to_speech(
     keep_timing: bool,
     fmt: str,
     stop_requested: Callable[[], bool],
-    batch_size: int = 32,
 ) -> Iterator[tuple[Optional[str], str]]:
     """Gradio generator: yields (audio_path | None, status). Progress lines use the
-    app's "Đang xử lý batch i/n" form so the time estimate box works."""
+    app's "Đang xử lý đoạn i/n" form so the time estimate box works."""
     if tts is None:
         yield None, "⚠️ Vui lòng tải model trước!"
         return
@@ -175,18 +174,13 @@ def srt_to_speech(
 
     sr = int(getattr(tts, "sample_rate", 48000))
     n = len(cues)
-    # Only the PyTorch/CUDA engine batches; on CPU (ONNX) infer_batch would run
-    # the cues one after another anyway, so go cue by cue there and report
-    # per cue — a 32-cue "batch" on CPU is minutes of silence in the status.
-    dev = getattr(getattr(tts, "engine", None), "device", None)
-    is_cuda = dev is not None and getattr(dev, "type", None) == "cuda"
-    if not is_cuda:
-        batch_size = 1
+    # Report every cue and allow cancellation between CPU calls.
+    batch_size = 1
     batches = [cues[i:i + batch_size] for i in range(0, n, batch_size)]
-    unit = "batch" if is_cuda else "đoạn"
+    unit = "đoạn"
     clips: list[np.ndarray] = []
     t0 = time.time()
-    where = f"GPU, gộp {batch_size} câu/lượt" if is_cuda else "CPU, từng câu"
+    where = "CPU, từng câu"
     yield None, f"📄 {n} câu thoại, giọng {voice_id} ({where}). Đang xử lý {unit} 1/{len(batches)}..."
     for bi, batch in enumerate(batches, 1):
         if stop_requested():

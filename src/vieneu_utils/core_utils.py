@@ -64,7 +64,7 @@ EDGE_KEEP_S = 0.04       # im lặng giữ lại mỗi đầu sau khi cắt
 EDGE_FADE_S = 0.015      # fade cosine ở hai mép để không click
 
 # Trần số frame audio hợp lý cho MỘT chunk theo độ dài phoneme — chặn-trên đối
-# xứng với guard chặn-dưới MIN_FRAMES_PER_PHONE=0.25 bên v3_turbo_serve.engine.
+# xứng với guard chặn-dưới ở audio_candidate/min_expected_frames.
 # Đo trên dataset pnnbao-ump/vi-tts-v3-finetune-mix (129,790 rows, 2026-08):
 # frames/ký-tự-phoneme p50=0.53, p99=1.10, p99.9=1.50; trần 24 + 2.0*len phủ
 # 99.9915% rows (11/129,790 vượt). Row rất ngắn có ratio cao vì chi phí cố định

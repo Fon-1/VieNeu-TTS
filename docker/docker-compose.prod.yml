@@ -1,62 +1,45 @@
 services:
-  # ========================================================
-  # GPU Production Service
-  # ========================================================
-  gpu:
+  cpu:
     restart: unless-stopped
-    profiles: ["gpu"]
-    image: ${IMAGE_NAME}:${IMAGE_TAG}
-    container_name: vieneu-tts-gpu
+    profiles: ["cpu"]
+    image: ${IMAGE_NAME:-vieneu-tts}:${IMAGE_TAG:-cpu}
+    container_name: vieneu-tts-cpu
     ports:
-      - "${PORT}:7860"
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
+      - "${PORT:-7860}:7860"
     volumes:
-      - huggingface_cache:/root/.cache/huggingface
-      - ./output_audio:/workspace/output_audio
+      - huggingface_cache:/home/app/.cache/huggingface
     env_file:
-      - .env
+      - path: ../.env
+        required: false
 
-  # ========================================================
-  # GPU Production — OpenAI-compatible streaming API (same image, other command)
-  #   docker compose -f docker/docker-compose.prod.yml --profile api up
-  # ========================================================
   api:
     restart: unless-stopped
     profiles: ["api"]
-    image: ${IMAGE_NAME}:${IMAGE_TAG}
+    image: ${IMAGE_NAME:-vieneu-tts}:${IMAGE_TAG:-cpu}
     container_name: vieneu-tts-api
     command: ["python", "-m", "apps.openai_speech"]
     ports:
       - "${API_PORT:-8000}:8000"
     environment:
-      - HOST=0.0.0.0   # the server defaults to loopback; the published port needs all interfaces
+      - HOST=0.0.0.0
       - PORT=8000
-      - VIENEU_MAX_STREAMS=${VIENEU_MAX_STREAMS:-16}
-      - VIENEU_QUEUE=${VIENEU_QUEUE:-16}
+      - VIENEU_BACKEND=onnx
+      - VIENEU_DEVICE=cpu
+      - VIENEU_PRECISION=${VIENEU_PRECISION:-fp32}
+      - VIENEU_MAX_STREAMS=${VIENEU_MAX_STREAMS:-1}
+      - VIENEU_QUEUE=${VIENEU_QUEUE:-4}
       - VIENEU_API_KEY=${VIENEU_API_KEY:-}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 15s
       timeout: 5s
-      start_period: 120s
+      start_period: 180s
       retries: 3
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
     volumes:
-      - huggingface_cache:/root/.cache/huggingface
+      - huggingface_cache:/home/app/.cache/huggingface
     env_file:
-      - .env
+      - path: ../.env
+        required: false
 
 volumes:
   huggingface_cache:

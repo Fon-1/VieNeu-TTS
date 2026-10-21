@@ -35,7 +35,7 @@ from apps.user_voices import (
 from apps.ui_utils import (
     _format_duration,
     wrap_with_estimate,
-    cleanup_gpu_memory,
+    cleanup_memory,
     validate_audio_duration,
 )
 from apps.ui_constants import (
@@ -43,13 +43,6 @@ from apps.ui_constants import (
     css,
     head_html,
 )
-
-HAS_GPU = False
-try:
-    import torch
-    HAS_GPU = torch.cuda.is_available() or (sys.platform == "darwin" and torch.backends.mps.is_available())
-except ImportError:
-    pass
 
 filtered_backbones = {}
 def _watermark_available() -> bool:
@@ -66,8 +59,7 @@ def _watermark_available() -> bool:
         return False
 
 
-# VieNeu-TTS v3 Turbo — the DEFAULT on both CPU and GPU (first entry = default in the UI).
-# CPU runs the fp32 ONNX graphs (maximum quality); GPU runs PyTorch.
+# VieNeu-TTS v3 Turbo is the default, using ONNX CPU fp32.
 filtered_backbones["VieNeu-TTS-v3-Turbo"] = {
     "repo": "pnnbao-ump/VieNeu-TTS-v3-Turbo",
     "precision": "fp32",
@@ -75,16 +67,15 @@ filtered_backbones["VieNeu-TTS-v3-Turbo"] = {
     "description": (
         "🆕 v3 Turbo — 48kHz, bản mặc định. Giọng mặc định dùng speaker token (ổn định hơn); Voice Cloning "
         "clone từ audio mẫu; tag cảm xúc [cười]/[hắng giọng]/[thở dài] (thử nghiệm)."
-        + ("" if HAS_GPU else " Trên CPU chạy ONNX fp32 (chất lượng tối đa).")
+        " Chạy ONNX fp32 trên CPU."
     )
 }
-if not HAS_GPU:
-    filtered_backbones["VieNeu-TTS-v3-Turbo (int8)"] = {
-        "repo": "pnnbao-ump/VieNeu-TTS-v3-Turbo",
-        "precision": "int8",
-        "supports_streaming": False,
-        "description": "v3 Turbo (int8) — 48kHz, backbone nén int8: nhanh hơn bản fp32 trên CPU có AVX-512/AVX-VNNI (CPU cũ không có VNNI có thể bị méo tiếng). Cùng giọng, cloning và tag cảm xúc như bản mặc định."
-    }
+filtered_backbones["VieNeu-TTS-v3-Turbo (int8)"] = {
+    "repo": "pnnbao-ump/VieNeu-TTS-v3-Turbo",
+    "precision": "int8",
+    "supports_streaming": False,
+    "description": "v3 Turbo (int8) — 48kHz, backbone nén int8. Hiệu năng và chất lượng phụ thuộc CPU; nên nghe thử trước khi dùng. Cùng giọng, cloning và tag cảm xúc như bản mặc định."
+}
 # VieNeu-TTS v3 Nano (PREVIEW) — ONNX/CPU only. NOT the default: a 48M-param flow model for
 # edge devices (Android, weak CPUs). Listed last so Turbo stays the first/default entry.
 filtered_backbones["VieNeu-TTS-v3-Nano (preview)"] = {
@@ -92,9 +83,8 @@ filtered_backbones["VieNeu-TTS-v3-Nano (preview)"] = {
     "supports_streaming": False,
     "description": (
         "🪶 v3 Nano (PREVIEW, đang thử nghiệm) — 24kHz, model flow 48M tham số, chạy RẤT NHANH, dành cho "
-        "edge device (Android) hoặc CPU yếu. Chất lượng KÉM HƠN NHIỀU so với v3 Turbo, nhất là tiếng Anh và "
-        "câu song ngữ; chỉ 6 giọng có sẵn, KHÔNG clone giọng; còn nhiều thiếu sót. Chỉ dùng khi thực sự cần "
-        "tốc độ hoặc deploy trên điện thoại."
+        "edge device (Android) hoặc CPU yếu. Hỗ trợ giọng có sẵn và clone giọng. "
+        "Chất lượng phụ thuộc giọng và văn bản; nên so sánh bằng cùng nội dung trước khi chọn."
     )
 }
 
@@ -123,19 +113,8 @@ def _sort_voices(tts, voices):
 MAX_SPEAKERS = 8          # Max concurrent speakers in conversation tab
 
 def get_available_devices() -> list[str]:
-    """Get list of available devices for current platform."""
-    devices = ["Auto", "CPU"]
-    
-    try:
-        import torch
-        if sys.platform == "darwin" and torch.backends.mps.is_available():
-            devices.append("MPS")
-        elif torch.cuda.is_available():
-            devices.append("CUDA")
-    except ImportError:
-        pass
-
-    return devices
+    """Runtime is CPU-only on every platform."""
+    return ["CPU"]
 
 def get_model_status_message() -> str:
     """Reconstruct status message from global state"""
@@ -182,8 +161,9 @@ def load_model(backbone_choice: str, device_choice: str):
     try:
         # Cleanup before loading new model
         if tts is not None:
+            tts.close()
             tts = None # Reset instead of del to avoid NameError if load fails
-            cleanup_gpu_memory()
+            cleanup_memory()
 
         backbone_config = BACKBONE_CONFIGS[backbone_choice]
         print(f"📦 Loading model: {backbone_config['repo']}")
@@ -194,18 +174,13 @@ def load_model(backbone_choice: str, device_choice: str):
             print("   🪶 Mode: v3 Nano (ONNX/CPU, 24 kHz)")
             tts = Vieneu(mode="v3nano", backbone_repo=backbone_config["repo"])
         else:
-            # VieNeu v3 Turbo. CPU → ONNX Runtime; GPU → PyTorch. The backend is
-            # auto-selected from the device inside Vieneu(mode="v3turbo"); ONNX
-            # graphs are fetched from the model repo's onnx/ subfolder.
-            print("   🆕 Mode: v3 Turbo (CPU=ONNX / GPU=PyTorch)")
-            v3_device = "auto" if (device_choice != "CPU" and HAS_GPU) else "cpu"
-            # precision only affects the CPU/ONNX path; the GPU path runs PyTorch.
+            print("   🆕 Mode: v3 Turbo (ONNX/CPU)")
             v3_precision = backbone_config.get("precision", "fp32")
             print(f"   🎚️  Precision: {v3_precision}")
             tts = Vieneu(
                 mode="v3turbo",
                 backbone_repo=backbone_config["repo"],
-                device=v3_device,
+                device="cpu", backend="onnx",
                 precision=v3_precision,
             )
 
@@ -327,7 +302,6 @@ def resolve_voice_id(v_id: str) -> str:
 
 
 def synthesize_speech(text: str, voice_choice: str, custom_audio, mode_tab: str,
-                      use_batch: bool, max_batch_size_run: int,
                       temperature: float, max_chars_chunk: int,
                       denoise_ref: bool = True, session_id: str = None):
     """Synthesize one text with a preset voice (preset_mode) or a cloned sample (custom_mode)."""
@@ -367,19 +341,11 @@ def synthesize_speech(text: str, voice_choice: str, custom_audio, mode_tab: str,
             # Enroll once: (optionally) denoise + trim ≤8s → speaker embedding + ref codes.
             v3_speaker_emb, ref_codes = tts.encode_reference(custom_audio, denoise=denoise_ref)
 
-        # Ensure numpy for inference
-        if 'torch' in sys.modules:
-            import torch
-            if isinstance(ref_codes, torch.Tensor):
-                ref_codes = ref_codes.cpu().numpy()
-
     except Exception as e:
         yield None, f"❌ Lỗi xử lý Reference Audio: {str(e)}"
         return
 
-    # Split the text into chunks and run them through the batched serving engine
-    # (vieneu.v3_turbo_serve) on CUDA so multiple chunks share each forward step.
-    # Falls back to sequential generation on CPU / 1 chunk / batching disabled.
+    # Both ONNX engines run one chunk at a time with progress and cancellation.
     _t0 = time.time()
     # v3 Nano shares this branch: its engine.infer(phonemes=, speaker_emb=, ref_codes=)
     # has the same shape (ref_codes = the voice's style tokens) and its device is
@@ -393,74 +359,35 @@ def synthesize_speech(text: str, voice_choice: str, custom_audio, mode_tab: str,
         # Chia chunk theo TEXT đã normalize (không vụn), giữ
         # inline cues; phonemize TỪNG chunk khi dựng request.
         v3_chunks, v3_gaps = normalize_to_chunks_v3_with_gaps(raw_text, max_chars=max_chars_chunk)
-        v3_bs = max(1, int(max_batch_size_run)) if use_batch else 1
-        v3_engine_dev = getattr(getattr(tts, "engine", None), "device", None)
-        v3_can_batch = (
-            v3_bs > 1 and len(v3_chunks) > 1
-            and v3_engine_dev is not None and v3_engine_dev.type == "cuda"
-        )
-
-        if v3_can_batch:
-            from vieneu.v3_turbo_serve import V3TurboBatchEngine
-            if getattr(tts, "_v3_batch_engine", None) is None:
-                tts._v3_batch_engine = V3TurboBatchEngine(tts.engine)
-            # Phonemize từng TEXT chunk (giữ inline cues) rồi gộp lô theo ĐỘ DÀI
-            # phoneme (length bucketing): các prompt cùng cỡ vào chung lô để
-            # giảm left-padding — đỡ tốn prefill và đỡ nhiễu số học do pad.
-            # Kết quả được trả về đúng vị trí gốc nên khớp v3_gaps khi join.
-            v3_phs = [phonemize_text_with_emotions(c) for c in v3_chunks]
-            v3_order = sorted(range(len(v3_chunks)), key=lambda k: len(v3_phs[k]))
-            v3_wavs = [None] * len(v3_chunks)
-            for bi, i in enumerate(range(0, len(v3_order), v3_bs)):
-                if _STOP_EVENT.is_set():
-                    yield None, "⏹️ Đã dừng tạo giọng nói."
-                    return
-                idxs = v3_order[i:i + v3_bs]
-                yield None, f"⚡ v3 Turbo: lô {bi + 1} ({len(idxs)} đoạn, batch size {v3_bs})..."
-                reqs = [{"phonemes": v3_phs[j], "speaker_emb": v3_speaker_emb,
-                         "ref_codes": ref_codes, "use_ref_codes": True} for j in idxs]
-                for j, w in zip(idxs, tts._v3_batch_engine.generate_batch(
-                        reqs, temperature=temperature, max_new_frames=300)):
-                    v3_wavs[j] = w
-            wav = join_audio_chunks(v3_wavs, sr=sr_v3, silence_ps=gaps_to_silence(v3_gaps))
-        else:
-            # CPU (ONNX) hoặc GPU khi tắt batch: xử lý TUẦN TỰ từng đoạn.
-            # Gọi engine 1 lần / đoạn (giống nhánh batch nhưng tuần tự) để có
-            # ĐÚNG 1 wav / đoạn -> khớp với v3_gaps khi join, đồng thời báo cho
-            # người dùng đang xử lý đến đoạn nào + ước tính thời gian còn lại —
-            # quan trọng trên CPU vì mỗi đoạn có thể mất nhiều giây.
-            # (KHÔNG enumerate tts.infer(): infer() trả về 1 mảng đã ghép sẵn,
-            #  lặp qua nó sẽ ra từng sample numpy.float32 -> len() ném lỗi.)
-            total_v3 = len(v3_chunks)
-            v3_wavs = []
-            chunk_durations = []
-            last_t = time.time()
-            for i, chunk in enumerate(v3_chunks):
-                if _STOP_EVENT.is_set():
-                    yield None, "⏹️ Đã dừng tạo giọng nói."
-                    return
-                yield None, f"⏳ {v3_label}: Đang xử lý đoạn {i + 1}/{total_v3}..."
-                ph = phonemize_text_with_emotions(chunk)
-                chunk_wav = tts.engine.infer(
-                    phonemes=ph, speaker_emb=v3_speaker_emb, ref_codes=ref_codes,
-                    use_ref_codes=True, **_turbo_sampling_kwargs(temperature, max_new_frames=300))
-                now = time.time()
-                chunk_durations.append(now - last_t)
-                last_t = now
-                # Luôn append (kể cả rỗng) để v3_wavs khớp 1-1 với v3_chunks —
-                # lọc bớt ở đây sẽ làm lệch v3_gaps khi join.
-                v3_wavs.append(chunk_wav if chunk_wav is not None
-                               else np.zeros(0, dtype=np.float32))
-                done = i + 1
-                if done < total_v3:
-                    avg = sum(chunk_durations) / len(chunk_durations)
-                    eta = avg * (total_v3 - done)
-                    yield None, (
-                        f"⏳ {v3_label}: Đã xong {done}/{total_v3} đoạn "
-                        f"(ước tính còn lại: {_format_duration(eta)})... "
-                        f"đang xử lý đoạn {done + 1}/{total_v3}"
-                    )
-            wav = join_audio_chunks(v3_wavs, sr=sr_v3, silence_ps=gaps_to_silence(v3_gaps))
+        total_v3 = len(v3_chunks)
+        v3_wavs = []
+        chunk_durations = []
+        last_t = time.time()
+        for i, chunk in enumerate(v3_chunks):
+            if _STOP_EVENT.is_set():
+                yield None, "⏹️ Đã dừng tạo giọng nói."
+                return
+            yield None, f"⏳ {v3_label}: Đang xử lý đoạn {i + 1}/{total_v3}..."
+            ph = phonemize_text_with_emotions(chunk)
+            chunk_wav = tts.engine.infer(
+                phonemes=ph, speaker_emb=v3_speaker_emb, ref_codes=ref_codes,
+                use_ref_codes=True, **_turbo_sampling_kwargs(temperature, max_new_frames=300))
+            now = time.time()
+            chunk_durations.append(now - last_t)
+            last_t = now
+            # Keep one waveform per chunk so gaps remain aligned.
+            v3_wavs.append(chunk_wav if chunk_wav is not None
+                           else np.zeros(0, dtype=np.float32))
+            done = i + 1
+            if done < total_v3:
+                avg = sum(chunk_durations) / len(chunk_durations)
+                eta = avg * (total_v3 - done)
+                yield None, (
+                    f"⏳ {v3_label}: Đã xong {done}/{total_v3} đoạn "
+                    f"(ước tính còn lại: {_format_duration(eta)})... "
+                    f"đang xử lý đoạn {done + 1}/{total_v3}"
+                )
+        wav = join_audio_chunks(v3_wavs, sr=sr_v3, silence_ps=gaps_to_silence(v3_gaps))
     except Exception as e:
         yield None, f"❌ Lỗi tổng hợp ({v3_label}): {str(e)}"
         return
@@ -473,7 +400,7 @@ def synthesize_speech(text: str, voice_choice: str, custom_audio, mode_tab: str,
     _dt = time.time() - _t0
     _spd = f", Tốc độ: {len(wav)/sr_v3/_dt:.2f}x realtime" if _dt > 0 else ""
     yield out_path_v3, f"✅ Hoàn tất! ({v3_label}, Thời gian: {_dt:.2f}s{_spd})"
-    cleanup_gpu_memory()
+    cleanup_memory()
     return
 
 DEFAULT_CLONE_TEXT = "Xin chào, đây là giọng nói vừa được nhân bản từ đoạn audio mẫu của bạn. Nghe có giống không?"
@@ -500,131 +427,27 @@ def _turbo_sampling_kwargs(temperature, **extra):
 
 
 def _synthesize_conversation_v3(lines, mapping, temperature, max_chars_chunk, silence_duration):
-    """v3 Turbo conversation: batch the WHOLE conversation at batch size 32.
-
-    On CUDA every turn is split into
-    chunks and ALL chunks across ALL turns are flattened into one request list, then
-    fed to the V3 batched engine in groups of 32 — regardless of which speaker each
-    chunk belongs to (each request carries its own speaker ref_codes + reserved
-    token). Wavs are reassembled per turn (in order) and joined with inter-turn
-    silence. On CPU (ONNX) turns run sequentially. Yields ``(audio_path, status)``.
-    """
-    global tts
-    from collections import defaultdict
-    from vieneu_utils.core_utils import join_audio_chunks, gaps_to_silence
-    from vieneu_utils.phonemize_text import phonemize_text_with_emotions, normalize_to_chunks_v3_with_gaps
-    # NOTE: KHÔNG import vieneu.v3_turbo_serve ở đây — module đó import torch ở cấp
-    # module, nên trên bản cài CPU/macOS không-torch (ONNX) sẽ lỗi "No module named
-    # 'torch'". Chỉ import bên trong nhánh CUDA bên dưới (nơi thực sự cần batch engine).
-
+    """Synthesize conversation turns sequentially with either ONNX CPU engine."""
     sr = getattr(tts, "sample_rate", 48000)
     t0 = time.time()
-
-    # Resolve each speaker → (speaker_emb, ref_codes), cached per speaker.
-    def _voice_for(spk_name):
-        cfg = mapping.get(spk_name.lower())
-        v_id = (cfg or {}).get('voice') or tts._default_voice
-        try:
-            vd = tts.get_preset_voice(v_id)
-        except Exception:
-            vd = tts.get_preset_voice(tts._default_voice)
-        emb = vd.get('speaker_emb')
-        rc = vd.get('codes')
-        if 'torch' in sys.modules:
-            import torch
-            if isinstance(rc, torch.Tensor):
-                rc = rc.cpu().numpy()
-        return (np.asarray(emb, dtype=np.float32) if emb is not None else None,
-                np.asarray(rc) if rc is not None else None)
-
-    # CPU (ONNX) has no batched engine → run sequentially, one turn at a time.
-    dev = getattr(getattr(tts, "engine", None), "device", None)
-    is_cuda = dev is not None and getattr(dev, "type", None) == "cuda"
-    if not is_cuda:
-        all_wavs = []
-        for li, line in enumerate(lines):
-            if _STOP_EVENT.is_set():
-                yield None, "⏹️ Đã dừng hội thoại."
-                return
-            cfg = mapping.get(line['speaker'].lower())
-            v_id = (cfg or {}).get('voice') or tts._default_voice
-            yield None, f"⏳ [{li+1}/{len(lines)}] {line['speaker']}: {line['text'][:30]}..."
-            try:
-                wav = tts.infer(line['text'], voice=v_id, max_chars=max_chars_chunk,
-                                **_turbo_sampling_kwargs(temperature))
-            except Exception as e:
-                print(f"❌ Lỗi câu {li+1}: {e}")
-                continue
-            if wav is not None and len(wav):
-                all_wavs.append(wav)
-                if li < len(lines) - 1 and silence_duration > 0:
-                    all_wavs.append(np.zeros(int(sr * silence_duration), dtype=np.float32))
-        if not all_wavs:
-            yield None, "❌ Không thể tạo được âm thanh nào!"
-            return
-        yield None, "🪄 Đang ghép nối âm thanh..."
-        final_wav = np.concatenate(all_wavs)
-        with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tmp:
-            sf.write(tmp.name, final_wav, sr)
-            yield tmp.name, f"✅ Hoàn tất hội thoại! ({len(lines)} câu, {time.time()-t0:.1f}s, CPU tuần tự)"
-        cleanup_gpu_memory()
-        return
-
-    voice_cache = {}
-    reqs, req_line = [], []
-    line_gaps = {}
+    all_wavs = []
     for li, line in enumerate(lines):
-        key = line['speaker'].lower()
-        if key not in voice_cache:
-            voice_cache[key] = _voice_for(line['speaker'])
-        spk_emb, ref_codes = voice_cache[key]
-        # Chia chunk theo TEXT đã normalize, giữ inline cues, rồi
-        # phonemize từng chunk. Hội thoại luôn dùng phong cách Tự nhiên.
-        line_chunks, line_gaps[li] = normalize_to_chunks_v3_with_gaps(line['text'], max_chars=max_chars_chunk)
-        for chunk in line_chunks:
-            reqs.append({"phonemes": phonemize_text_with_emotions(chunk),
-                         "speaker_emb": spk_emb, "ref_codes": ref_codes,
-                         "use_ref_codes": True})
-            req_line.append(li)
-
-    if not reqs:
-        yield None, "❌ Không có lời thoại để tổng hợp."
-        return
-
-    if getattr(tts, "_v3_batch_engine", None) is None:
-        # Chỉ tới đây khi chạy trên CUDA → torch chắc chắn có sẵn.
-        from vieneu.v3_turbo_serve import V3TurboBatchEngine
-        tts._v3_batch_engine = V3TurboBatchEngine(tts.engine)
-
-    BS = 32
-    total_batches = (len(reqs) + BS - 1) // BS
-    # Length bucketing: gộp lô theo độ dài phoneme để giảm left-padding; kết quả
-    # đặt về đúng vị trí gốc nên vẫn khớp req_line khi gom theo lời thoại.
-    req_order = sorted(range(len(reqs)), key=lambda k: len(reqs[k]["phonemes"]))
-    wavs_flat = [None] * len(reqs)
-    for bi, i in enumerate(range(0, len(req_order), BS)):
         if _STOP_EVENT.is_set():
             yield None, "⏹️ Đã dừng hội thoại."
             return
-        idxs = req_order[i:i + BS]
-        yield None, f"⚡ v3 Turbo hội thoại: lô {bi + 1}/{total_batches} ({len(idxs)} đoạn, batch 32)..."
-        for j, w in zip(idxs, tts._v3_batch_engine.generate_batch(
-                [reqs[k] for k in idxs], temperature=temperature, max_new_frames=300)):
-            wavs_flat[j] = w
-
-    # Reassemble per turn (in order), then join turns with inter-turn silence.
-    by_line = defaultdict(list)
-    for w, li in zip(wavs_flat, req_line):
-        by_line[li].append(w)
-
-    all_wavs = []
-    for li in range(len(lines)):
-        lw = join_audio_chunks(by_line[li], sr=sr, silence_ps=gaps_to_silence(line_gaps.get(li, []))) if by_line[li] else None
-        if lw is None or len(lw) == 0:
+        cfg = mapping.get(line['speaker'].lower())
+        v_id = (cfg or {}).get('voice') or tts._default_voice
+        yield None, f"⏳ [{li+1}/{len(lines)}] {line['speaker']}: {line['text'][:30]}..."
+        try:
+            wav = tts.infer(line['text'], voice=v_id, max_chars=max_chars_chunk,
+                            **_turbo_sampling_kwargs(temperature))
+        except Exception as e:
+            print(f"❌ Lỗi câu {li+1}: {e}")
             continue
-        all_wavs.append(lw)
-        if li < len(lines) - 1 and silence_duration > 0:
-            all_wavs.append(np.zeros(int(sr * silence_duration), dtype=np.float32))
+        if wav is not None and len(wav):
+            all_wavs.append(wav)
+            if li < len(lines) - 1 and silence_duration > 0:
+                all_wavs.append(np.zeros(int(sr * silence_duration), dtype=np.float32))
 
     if not all_wavs:
         yield None, "❌ Không thể tạo được âm thanh nào!"
@@ -634,9 +457,8 @@ def _synthesize_conversation_v3(lines, mapping, temperature, max_chars_chunk, si
     final_wav = np.concatenate(all_wavs)
     with tempfile.NamedTemporaryFile(delete=False, suffix=".wav") as tmp:
         sf.write(tmp.name, final_wav, sr)
-        elapsed = time.time() - t0
-        yield tmp.name, f"✅ Hoàn tất hội thoại! ({len(lines)} câu, {len(reqs)} đoạn, {elapsed:.1f}s, batch 32)"
-    cleanup_gpu_memory()
+        yield tmp.name, f"✅ Hoàn tất hội thoại! ({len(lines)} câu, {time.time()-t0:.1f}s, CPU tuần tự)"
+    cleanup_memory()
 
 
 def synthesize_conversation(
@@ -828,21 +650,18 @@ with gr.Blocks(theme=theme, css=css, title="VieNeu-TTS", head=head_html) as demo
         # --- CONFIGURATION ---
         with gr.Group():
             with gr.Row():
-                # "VieNeu-TTS-v3-Turbo" (fp32) is the first entry on both CPU and GPU, so it is
+                # "VieNeu-TTS-v3-Turbo" (fp32) is the first entry, so it is
                 # the default everywhere. The int8 Turbo build (CPU only) and v3 Nano (preview)
                 # are opt-in choices listed after it.
                 default_backbone = list(BACKBONE_CONFIGS.keys())[0]
                 default_temp = 0.8
-                # v3 Turbo batches chunks through the serving engine on CUDA.
-                # 16 is safe on 8 GB cards; the slider goes to 64 for bigger GPUs.
-                default_batch_size = 16
 
                 backbone_select = gr.Dropdown(
                     list(BACKBONE_CONFIGS.keys()),
                     value=default_backbone,
                     label="🦜 Backbone"
                 )
-                device_choice = gr.Radio(get_available_devices(), value="Auto", label="🖥️ Device")
+                device_choice = gr.Radio(get_available_devices(), value="CPU", label="🖥️ Device")
             
             gr.HTML("""
             <div class="warning-banner">
@@ -851,7 +670,7 @@ with gr.Blocks(theme=theme, css=css, title="VieNeu-TTS", head=head_html) as demo
                 </div>
                 <div class="warning-banner-grid">
                     <div class="warning-banner-item">
-                        <strong>🐆 Hệ máy GPU</strong>
+                        <strong>VieNeu Turbo, ONNX CPU</strong>
                         <div class="warning-banner-content">
                             <b>VieNeu-TTS-v3-Turbo</b> — 48kHz, giọng mặc định ổn định, Voice Cloning và hỗ trợ các tag cảm xúc `[cười]` `[hắng giọng]` `[thở dài]` (riêng tag cảm xúc vẫn đang thử nghiệm). Nếu gặp lỗi hãy báo với chúng tôi tại: https://discord.com/invite/yJt8kzjzWZ.
                         </div>
@@ -859,12 +678,12 @@ with gr.Blocks(theme=theme, css=css, title="VieNeu-TTS", head=head_html) as demo
                     <div class="warning-banner-item" style="background: #dcfce7; border-color: #86efac;">
                         <strong style="color: #15803d;">🐢 Hệ máy CPU</strong>
                         <div class="warning-banner-content" style="color: #166534;">
-                            Máy <b>CPU</b> dùng bản mặc định <b>VieNeu-TTS-v3-Turbo</b> (ONNX, chất lượng tối đa). Bản <b>VieNeu-TTS-v3-Nano (preview)</b> chạy rất nhanh, dành cho edge device như Android hoặc CPU yếu, nhưng <b>chất lượng kém hơn nhiều</b> so với Turbo (nhất là tiếng Anh, song ngữ) — chỉ dùng khi thực sự cần tốc độ hoặc deploy trên điện thoại. Nano đang trong quá trình thử nghiệm nên còn nhiều thiếu sót.
+                            Turbo dùng ONNX fp32 mặc định; int8 là lựa chọn riêng. Nano (preview) dùng ONNX CPU 24kHz, hỗ trợ preset và clone giọng. Hãy nghe thử cùng văn bản và cùng giọng để chọn model phù hợp.
                         </div>
                     </div>
                 </div>
                 <div style="margin-top: 12px; font-size: 0.85rem; color: #92400e; border-top: 1px dashed #fcd34d; padding-top: 8px;">
-                    💡 <b>Mẹo:</b> Nếu máy bạn có GPU mà không thấy các phiên bản GPU hãy xem lại cách cài đặt uv sync --extra cuda
+                    <b>Cài đặt CPU:</b> uv sync
                 </div>
             </div>
             """)
@@ -1070,22 +889,6 @@ with gr.Blocks(theme=theme, css=css, title="VieNeu-TTS", head=head_html) as demo
                                 user_voice_dd = gr.Dropdown(choices=[], value=None, show_label=False, container=False, scale=4)
                                 btn_delete_voice = gr.Button("🗑️ Xoá", variant="secondary", size="sm", scale=0, min_width=110)
 
-                # Global Generation Settings
-                with gr.Row():
-                    use_batch = gr.Checkbox(
-                        value=True, 
-                        label="⚡ Batch Processing",
-                        info="Gộp nhiều đoạn vào một lần forward. v3 Turbo: cần GPU CUDA. Trên CPU/ONNX tuỳ chọn này không có tác dụng."
-                    )
-                    max_batch_size_run = gr.Slider(
-                        minimum=1,
-                        maximum=64,
-                        value=default_batch_size,
-                        step=1,
-                        label="📊 Batch Size (Generation)",
-                        info="Số lượng đoạn văn bản xử lý cùng lúc. Giá trị cao = nhanh hơn nhưng tốn VRAM hơn. Giảm xuống nếu gặp lỗi Out of Memory."
-                    )
-                
                 with gr.Accordion("⚙️ Cài đặt nâng cao (Generation)", open=False):
                     with gr.Row():
                         temperature_slider = gr.Slider(
@@ -1242,7 +1045,6 @@ with gr.Blocks(theme=theme, css=css, title="VieNeu-TTS", head=head_html) as demo
         gen_event = btn_generate.click(
             fn=synthesize_speech_with_estimate,
             inputs=[text_input, voice_select, custom_audio, current_mode_state,
-                    use_batch, max_batch_size_run,
                     temperature_slider, max_chars_chunk_slider,
                     denoise_checkbox, session_id_state],
             outputs=[audio_output, status_output, estimate_output]
@@ -1255,7 +1057,6 @@ with gr.Blocks(theme=theme, css=css, title="VieNeu-TTS", head=head_html) as demo
         clone_gen_event = btn_generate_clone.click(
             fn=synthesize_speech_with_estimate,
             inputs=[clone_text_input, voice_select, custom_audio, clone_mode_state,
-                    use_batch, max_batch_size_run,
                     temperature_slider, max_chars_chunk_slider,
                     denoise_checkbox, session_id_state],
             outputs=[audio_output, status_output, estimate_output]
@@ -1373,18 +1174,16 @@ with gr.Blocks(theme=theme, css=css, title="VieNeu-TTS", head=head_html) as demo
 
         srt_tab.select(_srt_voices, outputs=[srt_voice, btn_generate_srt])
 
-        def _srt_run(srt_path, voice_choice, keep_timing, fmt, use_batch_flag, batch_size):
+        def _srt_run(srt_path, voice_choice, keep_timing, fmt):
             _STOP_EVENT.clear()
-            # Same Batch Size slider as the other tabs (GPU only; CPU goes cue by cue).
-            bs = max(1, int(batch_size)) if use_batch_flag else 1
             yield from srt_to_speech(
                 tts, srt_path, resolve_voice_id(voice_choice), bool(keep_timing), fmt,
-                stop_requested=_STOP_EVENT.is_set, batch_size=bs,
+                stop_requested=_STOP_EVENT.is_set,
             )
 
         srt_gen_event = btn_generate_srt.click(
             fn=wrap_with_estimate(_srt_run),
-            inputs=[srt_file, srt_voice, srt_keep_timing, srt_format, use_batch, max_batch_size_run],
+            inputs=[srt_file, srt_voice, srt_keep_timing, srt_format],
             outputs=[audio_output, status_output, estimate_output],
         )
         btn_generate_srt.click(lambda: gr.update(visible=False), outputs=[download_btn])

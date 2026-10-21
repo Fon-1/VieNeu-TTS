@@ -1,4 +1,4 @@
-import threading
+"""CPU wrapper streaming, cancellation and waveform guards."""
 from types import SimpleNamespace
 
 import numpy as np
@@ -6,60 +6,50 @@ import pytest
 
 from vieneu import v3turbo
 from vieneu_utils.core_utils import StreamingSilence, audio_candidate, edge_silence
+from test_m1_quality import fake_onnx
 
 
-class Handle:
-    def __init__(self, wav):
-        self.wav, self.closed = wav, False
-        self.gen_done = threading.Event()
-        self.gen_done.set()
-    def __iter__(self):
-        yield self.wav
-    def close(self):
-        self.closed = True
-
-
-def gpu_wrapper(monkeypatch, texts, attempts):
+def cpu_wrapper(monkeypatch, texts, engine):
     tts = v3turbo.V3TurboVieNeuTTS.__new__(v3turbo.V3TurboVieNeuTTS)
     tts.sample_rate, tts.babble_retries = 48000, 1
     tts._resolve_ref = lambda *a: (None, None)
-    handles, requests = [], []
-    def submit(**kw):
-        requests.append(kw)
-        handle = Handle(attempts[len(handles)])
-        handles.append(handle)
-        return handle
-    tts._get_stream_scheduler = lambda: SimpleNamespace(submit=submit)
+    tts.engine = engine
     monkeypatch.setattr(v3turbo, "normalize_to_chunks_v3_with_gaps",
                         lambda *a, **kw: (texts, ["sentence"] * (len(texts) - 1)))
     monkeypatch.setattr(v3turbo, "phonemize_text_with_emotions", lambda x: x)
-    return tts, handles, requests
+    return tts
 
 
-def test_gpu_short_stream_validates_before_emitting(monkeypatch):
-    tts, handles, requests = gpu_wrapper(monkeypatch, ["a"],
-        [np.zeros(3840, np.float32), np.full(6 * 3840, .1, np.float32)])
+def test_cpu_short_stream_validates_before_emitting(monkeypatch):
+    engine, state = fake_onnx([(1, True), (6, False)], retries=1)
+    tts = cpu_wrapper(monkeypatch, ["a"], engine)
     wavs = list(tts.infer_stream("x", frame_cap=False, max_new_frames=100, apply_watermark=False))
     assert len(wavs) == 1 and np.any(wavs[0])
-    assert len(handles) == 2 and all(h.closed for h in handles)
-    assert all(r["max_new_frames"] == 100 and r["frame_cap"] is False for r in requests)
+    assert state["attempt"] == 1
 
 
-def test_gpu_stream_close_cancels_prequeued_next_chunk(monkeypatch):
-    tts, handles, _ = gpu_wrapper(monkeypatch, ["a a a a a", "a a a a a"],
-        [np.full(6 * 3840, .1, np.float32)] * 2)
-    stream = tts.infer_stream("x", apply_watermark=False)
-    assert np.any(next(stream))
-    assert len(handles) == 2
-    stream.close()
-    assert all(h.closed for h in handles)
+def test_cpu_stream_close_closes_active_chunk_without_starting_next(monkeypatch):
+    started, closed = [], []
+    def stream(**kwargs):
+        started.append(kwargs["phonemes"])
+        try:
+            yield np.full(6 * 3840, .1, np.float32)
+            yield np.full(6 * 3840, .1, np.float32)
+        finally:
+            closed.append(kwargs["phonemes"])
+    tts = cpu_wrapper(monkeypatch, ["first", "second"], SimpleNamespace(infer_stream=stream))
+    iterator = tts.infer_stream("x", apply_watermark=False)
+    assert np.any(next(iterator))
+    iterator.close()
+    assert started == closed == ["first"]
 
 
-def test_gpu_short_stream_all_invalid_raises_and_closes(monkeypatch):
-    tts, handles, _ = gpu_wrapper(monkeypatch, ["a"], [np.zeros(6 * 3840, np.float32)] * 2)
+def test_cpu_short_stream_all_invalid_raises(monkeypatch):
+    engine, state = fake_onnx([(6, True)] * 2, retries=1)
+    tts = cpu_wrapper(monkeypatch, ["a"], engine)
     with pytest.raises(RuntimeError, match="valid"):
         list(tts.infer_stream("x", apply_watermark=False))
-    assert len(handles) == 2 and all(h.closed for h in handles)
+    assert state["attempt"] == 1
 
 
 @pytest.mark.parametrize("all_silent", [False, True])

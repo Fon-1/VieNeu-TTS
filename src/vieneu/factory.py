@@ -5,8 +5,7 @@ def Vieneu(mode="v3turbo", **kwargs):
     """Create a VieNeu-TTS engine.
 
     Args:
-        mode: 'v3turbo' (default): v3 Turbo, 48 kHz. CPU runs torch-free via ONNX
-              Runtime; CUDA uses PyTorch (``vieneu[cuda]``).
+        mode: 'v3turbo' (default): v3 Turbo, 48 kHz, torch-free ONNX CPU runtime.
               'v3nano': v3 Nano, 24 kHz, ONNX/CPU only. Faster on weak CPUs,
               lower quality than Turbo (especially English / code-switched text).
         **kwargs: Passed to the engine constructor.

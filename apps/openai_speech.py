@@ -1,10 +1,9 @@
 """
-VieNeu-TTS — OpenAI-compatible speech API (streaming), CPU or GPU.
+VieNeu-TTS — OpenAI-compatible speech API (streaming), ONNX CPU.
 ==================================================================
 Drop-in for ``POST /v1/audio/speech``: any OpenAI SDK / Pipecat / LiveKit /
 Vercel AI client works by changing ``base_url``. Audio streams as it is
-generated — the first bytes leave ~115 ms after the request on an RTX 3060,
-~600 ms on a 6-core CPU.
+generated. Latency depends on the CPU, text, voice and precision.
 
     uv run python -m apps.openai_speech                 # http://127.0.0.1:8000
     VIENEU_BACKEND=onnx uv run python -m apps.openai_speech   # force CPU
@@ -36,16 +35,15 @@ Request body (OpenAI fields + a few extras, all optional but ``input``):
 POST /v1/voices refuses (409) the name of a built-in voice or alias, so a client
 cannot swap out a voice other clients rely on (e.g. the default one).
 
-Concurrency: GPU serves ``VIENEU_MAX_STREAMS`` streams at once (continuous
-batching, default 16); CPU serves one (fp32) or two (int8) — the ONNX engine
+Concurrency: CPU serves one stream (fp32) or two (int8) — the ONNX engine
 interleaves them frame by frame but they share the cores.
 Extra requests wait up to ``VIENEU_QUEUE_TIMEOUT`` s in a queue of at most
 ``VIENEU_QUEUE`` entries, then get 429 with Retry-After.
 
 Environment:
-    VIENEU_BACKEND=auto|onnx|pytorch   VIENEU_DEVICE=auto|cuda|cpu
+    VIENEU_BACKEND=onnx               VIENEU_DEVICE=cpu (auto aliases accepted)
     VIENEU_PRECISION=fp32|int8 (CPU)   VIENEU_ONNX_DIR=... (local ONNX export)
-    VIENEU_MAX_STREAMS=16 (GPU)        VIENEU_QUEUE=16   VIENEU_QUEUE_TIMEOUT=10
+    VIENEU_MAX_STREAMS=1 (fp32)        VIENEU_QUEUE=16   VIENEU_QUEUE_TIMEOUT=10
     VIENEU_API_KEY=...  (Bearer auth; unset = open — logged as a warning when
                         HOST is not a loopback address)
     VIENEU_WATERMARK=1                 HOST=127.0.0.1  PORT=8000
@@ -99,12 +97,11 @@ class Engine:
     """The model plus the admission gate (how many streams run at once)."""
 
     def __init__(self):
-        backend = os.environ.get("VIENEU_BACKEND", "auto")
-        device = os.environ.get("VIENEU_DEVICE", "auto")
+        backend = os.environ.get("VIENEU_BACKEND", "onnx")
+        device = os.environ.get("VIENEU_DEVICE", "cpu")
         kw: dict = dict(backend=backend, device=device,
                         precision=os.environ.get("VIENEU_PRECISION", "fp32"),
-                        onnx_dir=os.environ.get("VIENEU_ONNX_DIR") or None,
-                        max_streams=_env_int("VIENEU_MAX_STREAMS", 16))
+                        onnx_dir=os.environ.get("VIENEU_ONNX_DIR") or None)
         log.info("⏳ loading VieNeu-TTS v3 Turbo (backend=%s device=%s)", backend, device)
         t = time.perf_counter()
         self.tts = Vieneu(mode="v3turbo", **kw)
@@ -113,24 +110,16 @@ class Engine:
         # POST /v1/voices may not replace them.
         self.builtin_voices = frozenset(self.tts._preset_voices) | frozenset(self.tts._voice_aliases)
         self.watermark = os.environ.get("VIENEU_WATERMARK", "1") != "0"
-        # GPU: the scheduler batches every stream. CPU: the ONNX engine interleaves
-        # calls frame by frame, but they share the cores — measured on a 6-core
-        # desktop, fp32 keeps one stream real-time (RTF 0.58; two → 1.19), int8
-        # two (RTF 0.35; two → 0.67). VIENEU_MAX_STREAMS overrides either.
-        self.sched = self.tts._get_stream_scheduler() if self.backend == "pytorch" else None
-        if self.sched is not None:
-            self.max_streams = self.sched.B
-        else:
-            cpu_default = 2 if kw["precision"] == "int8" else 1
-            self.max_streams = _env_int("VIENEU_MAX_STREAMS", cpu_default) if "VIENEU_MAX_STREAMS" in os.environ else cpu_default
+        # Concurrent streams share CPU cores; the admission gate bounds work.
+        cpu_default = 2 if kw["precision"].lower() == "int8" else 1
+        self.max_streams = max(1, _env_int("VIENEU_MAX_STREAMS", cpu_default))
         self.max_queue = _env_int("VIENEU_QUEUE", self.max_streams)
         self.queue_timeout = float(os.environ.get("VIENEU_QUEUE_TIMEOUT", "10"))
         self._gate = threading.BoundedSemaphore(self.max_streams)
         self._lock = threading.Lock()
         self.active = 0
         self.waiting = 0
-        # Warm-up: capture the CUDA graphs / load the ONNX graphs before the
-        # first client pays for it.
+        # Warm the ONNX graphs before serving the first client.
         for _ in self.tts.infer_stream("Xin chào.", apply_watermark=False):
             pass
         log.info("✅ ready in %.1fs: backend=%s max_streams=%d queue=%d", time.perf_counter() - t,
@@ -155,11 +144,6 @@ class Engine:
         with self._lock:
             self.active -= 1
         self._gate.release()
-
-    def stream_error(self) -> Optional[BaseException]:
-        """Why the GPU stream scheduler died, or None. A dead scheduler refuses
-        every request until the process restarts."""
-        return getattr(self.sched, "error", None) if self.sched is not None else None
 
     def voices(self) -> list:
         out = []
@@ -281,8 +265,7 @@ class SpeechRequest(BaseModel):
     speed: Optional[float] = None
     instructions: Optional[str] = None
     sample_rate: int = SAMPLE_RATE
-    # Bounded so one request cannot break the GPU scheduler every stream shares:
-    # e.g. a huge top_k overflowed its int64 slot and NaN reached multinomial.
+    # Reject invalid sampling parameters before starting an audio response.
     temperature: float = Field(0.8, ge=0.0, le=2.0, allow_inf_nan=False)
     top_k: int = Field(25, ge=1, le=1024)   # 1024 = the codec's vocabulary
     top_p: float = Field(0.95, gt=0.0, le=1.0, allow_inf_nan=False)
@@ -354,9 +337,6 @@ def speech(req: SpeechRequest):
         raise HTTPException(400, f"sample_rate must be one of {RATES}")
     if req.voice and eng.tts.resolve_voice_name(req.voice) is None:
         raise HTTPException(400, f"unknown voice '{req.voice}'; see GET /v1/voices")
-    if eng.stream_error() is not None:
-        # Say so now: once the 200 headers are out, a failure only truncates the body.
-        raise HTTPException(503, "speech engine is down; restart the server (see /health)")
     rid = f"spk-{uuid.uuid4().hex[:8]}"
     eng.acquire()   # 429 if the server is full; released when the stream ends
     slot = _Slot(eng)
@@ -442,11 +422,6 @@ def health():
     eng = engine()
     body = {"status": "ok", "backend": eng.backend, "max_streams": eng.max_streams,
             "active": eng.active, "waiting": eng.waiting, "sample_rate": SAMPLE_RATE}
-    err = eng.stream_error()
-    if err is not None:
-        # 503 so a container healthcheck restarts us: the scheduler does not recover.
-        return JSONResponse({**body, "status": "error", "error": f"stream scheduler is down: {err!r}"},
-                            status_code=503)
     return body
 
 
@@ -457,7 +432,7 @@ def main() -> None:
     if host not in ("127.0.0.1", "localhost", "::1") and not os.environ.get("VIENEU_API_KEY"):
         log.warning("⚠️ listening on %s:%d without VIENEU_API_KEY: anyone who can reach this port "
                     "can use the API and enroll voices", host, port)
-    # One worker: the model (and on GPU the scheduler) is process-local.
+    # One worker: the model is process-local.
     uvicorn.run(app, host=host, port=port, workers=1, log_level="info")
 
 

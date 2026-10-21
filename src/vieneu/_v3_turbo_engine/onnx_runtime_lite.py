@@ -18,8 +18,7 @@ Artifacts (fetched from HF ``<repo>/<onnx_subfolder>``, or a local dir):
   codec  : <codec_repo>/moss_audio_tokenizer_{decode_full,encode}.onnx (+ .data)
   cloning: <repo>/speaker_encoder.onnx + <repo>/denoiser.onnx (repo root)
 
-The public API mirrors ``VieNeuTTSv3Turbo`` (prepare_reference / infer) so
-``V3TurboVieNeuTTS`` can use it as a drop-in CPU engine.
+The ``V3TurboVieNeuTTS`` wrapper exposes reference enrollment and inference.
 """
 from __future__ import annotations
 
@@ -57,7 +56,7 @@ _STREAM_LEADIN_FRAMES = 4
 
 
 class _Dev:
-    """Minimal stand-in so callers' ``engine.device.type == 'cuda'`` works."""
+    """CPU device descriptor shared by application status displays."""
     type = "cpu"
 
 

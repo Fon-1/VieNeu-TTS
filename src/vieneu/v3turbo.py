@@ -1,5 +1,5 @@
 """
-VieNeu-TTS v3 Turbo backend (PyTorch).
+VieNeu-TTS v3 Turbo backend (ONNX CPU).
 ======================================
     from vieneu import Vieneu
     tts = Vieneu(mode="v3turbo")
@@ -13,7 +13,6 @@ natural style. The argument is still accepted everywhere for backward compatibil
 but it is ignored.
 """
 import logging
-import threading
 from pathlib import Path
 from typing import Any, Dict, Generator, List, Optional, Tuple, Union
 
@@ -34,8 +33,6 @@ from vieneu_utils.core_utils import (
     reject_unknown_kwargs,
     StreamingSilence,
     edge_silence,
-    short_chunk_needs_guard,
-    generate_with_retry,
 )
 
 
@@ -77,7 +74,7 @@ def voice_label(name: str, v: dict) -> str:
 
 
 class V3TurboVieNeuTTS(BaseVieneuTTS):
-    """VieNeu-TTS v3 Turbo (PyTorch)."""
+    """VieNeu-TTS v3 Turbo (ONNX CPU, fp32 or int8)."""
 
     @staticmethod
     def _preclean_reference_audio(
@@ -139,65 +136,38 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
     def __init__(
         self,
         backbone_repo: str = "pnnbao-ump/VieNeu-TTS-v3-Turbo",
-        model_subfolder: str = "update",
-        moss_tokenizer: str = "OpenMOSS-Team/MOSS-Audio-Tokenizer-Nano",
-        device: str = "auto",
-        dtype: str = "auto",
-        backend: str = "auto",   # "auto" → ONNX on CPU, PyTorch on GPU; "onnx"|"pytorch" to force
+        device: str = "cpu",
+        backend: str = "onnx",   # "auto" remains an alias for ONNX CPU
         onnx_repo: Optional[str] = None,
         onnx_dir: Optional[str] = None,
         precision: str = "fp32",   # ONNX/CPU backbone: "fp32" (mặc định, chất-lượng-tối-đa) | "int8" (nhanh ~3x/frame, nhỏ 4x; cần CPU hỗ trợ VNNI để không bị méo)
         onnx_subfolder: Optional[str] = None,   # override thủ công subfolder; None → suy từ `precision`
         threads: int = 0,   # ONNX/CPU intra-op threads; 0 = mặc định engine (~nhân vật lý, cap 8). Đặt số cụ thể để tinh chỉnh.
-        max_batch_size: int = 32,   # GPU/PyTorch: trần số chunk gộp vào một forward (static batching). Batch thực = min(số_chunk, max_batch_size). Bỏ qua trên CPU/ONNX.
-        max_streams: int = 16,   # GPU/PyTorch: số luồng `infer_stream` phục vụ đồng thời (continuous batching, một CUDA graph). Đo trên RTX 3060: 8 luồng chunk đầu ~135 ms, 16 ~200 ms, 32 ~260 ms. Bỏ qua trên CPU/ONNX.
         babble_retries: int = BABBLE_MAX_RETRIES,   # chunk <= 3 tiếng mà "nói thêm" (nhiều cụm âm hơn số tiếng) thì sinh lại tối đa N lần; 0 = tắt
         **kwargs: Any,
     ):
         reject_unknown_kwargs(kwargs)
+        if device not in (None, "auto", "cpu") or backend not in ("auto", "onnx"):
+            raise ValueError("Turbo runtime supports only backend='onnx', device='cpu'")
+        precision = str(precision).lower()
+        if precision not in ("fp32", "int8"):
+            raise ValueError("precision must be 'fp32' or 'int8'")
         super().__init__()
         self.sample_rate = 48_000
         self.babble_retries = max(0, int(babble_retries))
 
-        # `precision` chỉ áp cho đường ONNX/CPU (chọn subfolder graph int8 vs fp32).
-        # Đường PyTorch/GPU dùng torch fp32/bf16, không liên quan.
         if onnx_subfolder is None:
-            onnx_subfolder = {"int8": "onnx_int8", "fp32": "onnx_update"}.get(str(precision).lower(), "onnx_update")
-
-        if device in (None, "auto"):
-            try:
-                import torch
-                dev_type = "cuda" if torch.cuda.is_available() else "cpu"
-            except Exception:
-                dev_type = "cpu"
-        else:
-            dev_type = "cuda" if "cuda" in str(device).lower() else str(device).lower()
-        use_onnx = backend == "onnx" or (backend == "auto" and dev_type == "cpu")
-
-        if use_onnx:
-            # Torch-free CPU engine. Reads its ONNX graphs from `onnx_subfolder` in the
-            # model repo (uploaded separately).
-            from ._v3_turbo_engine.onnx_runtime_lite import OnnxV3LiteEngine
-            logger.info(f"⏳ Loading VieNeu-TTS v3 Turbo (ONNX/CPU) from: {backbone_repo}/{onnx_subfolder} ...")
-            self.engine = OnnxV3LiteEngine(
-                checkpoint_path=backbone_repo,
-                onnx_repo=onnx_repo,
-                onnx_dir=onnx_dir,
-                onnx_subfolder=onnx_subfolder,
-                threads=threads,
-            )
-            self.backend = "onnx"
-        else:
-            from ._v3_turbo_engine import VieNeuTTSv3Turbo
-            logger.info(f"⏳ Loading VieNeu-TTS v3 Turbo (PyTorch) from: {backbone_repo}/{model_subfolder} ...")
-            self.engine = VieNeuTTSv3Turbo(
-                checkpoint_path=backbone_repo,
-                model_subfolder=model_subfolder,
-                moss_tokenizer_path=moss_tokenizer,
-                device=device,
-                dtype=dtype,
-            )
-            self.backend = "pytorch"
+            onnx_subfolder = {"int8": "onnx_int8", "fp32": "onnx_update"}[precision]
+        from ._v3_turbo_engine.onnx_runtime_lite import OnnxV3LiteEngine
+        logger.info("Loading VieNeu-TTS v3 Turbo (ONNX/CPU): %s/%s", backbone_repo, onnx_subfolder)
+        self.engine = OnnxV3LiteEngine(
+            checkpoint_path=backbone_repo,
+            onnx_repo=onnx_repo,
+            onnx_dir=onnx_dir,
+            onnx_subfolder=onnx_subfolder,
+            threads=threads,
+        )
+        self.backend = "onnx"
         self.engine.babble_retries = self.babble_retries   # guard chạy ở tầng engine
         logger.info(f"✅ VieNeu-TTS v3 Turbo ready (backend={self.backend})")
 
@@ -221,15 +191,6 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         self.backbone_repo = backbone_repo
         self._load_v3_voices()
         self._load_repo_voices(backbone_repo)
-
-        # Static-batching (GPU/PyTorch). Dựng lười ở lần batch đầu; None trên CPU/ONNX.
-        self.max_batch_size = max(1, int(max_batch_size))
-        self._batch_engine = None
-        # Streaming scheduler (GPU/PyTorch): một worker thread + một CUDA graph
-        # phục vụ mọi `infer_stream` đang chạy. Dựng lười ở lần stream đầu.
-        self.max_streams = max(1, int(max_streams))
-        self._stream_sched = None
-        self._stream_lock = threading.Lock()
 
     # ── Preset voices (speaker embedding + reference codes) ─────────────────────
     def _load_v3_voices(self) -> None:
@@ -493,75 +454,15 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         codes = preset.get("codes") if use_ref_codes else None
         return preset["speaker_emb"], codes
 
-    # ── Batched inference (GPU/PyTorch) ──────────────────────────────────────
-    def _get_batch_engine(self):
-        """Lazily build the static-batching engine. Returns ``None`` on CPU/ONNX.
-
-        The batching runtime (``vieneu.v3_turbo_serve``) is pure PyTorch/CUDA, so it
-        only applies to the ``pytorch`` backend. Importing it is deferred until the
-        first batched call to keep the torch-free CPU path from touching torch.
-        """
-        if self.backend != "pytorch":
-            return None
-        if self._batch_engine is None:
-            from .v3_turbo_serve import V3TurboBatchEngine
-            self._batch_engine = V3TurboBatchEngine(self.engine)
-            self._batch_engine.babble_retries = self.babble_retries
-        return self._batch_engine
-
-    def _fused_available(self) -> bool:
-        """The batch engine runs frames as CUDA graphs here (see fused.py)."""
-        eng = self._get_batch_engine()
-        return bool(eng is not None and getattr(eng, "use_fused", False)
-                    and getattr(self.engine.device, "type", "") == "cuda")
-
-    def _get_stream_scheduler(self):
-        """Lazily build the continuous-batching stream scheduler (CUDA only).
-
-        Returns ``None`` on CPU/ONNX or when the fused graphs are disabled
-        (``VIENEU_FUSED_FRAME=0``); ``infer_stream`` then takes the engine's
-        own single-sequence path.
-        """
-        if not self._fused_available():
-            return None
-        with self._stream_lock:
-            if self._stream_sched is None:
-                from .v3_turbo_serve.stream import V3TurboStreamScheduler
-                self._stream_sched = V3TurboStreamScheduler(
-                    self._get_batch_engine(), max_streams=self.max_streams,
-                )
-                logger.info(f"✅ v3 Turbo stream scheduler ready (max_streams={self.max_streams})")
-        return self._stream_sched
-
     def _infer_chunks(
         self,
         chunks: List[str],
         speaker_emb: np.ndarray,
         ref_codes: Optional[np.ndarray],
         use_ref_codes: bool,
-        batch_size: int,
         sampling: dict,
     ) -> List[np.ndarray]:
-        """Synthesize one waveform per chunk (no join, no watermark).
-
-        On the PyTorch/GPU backend with ``batch_size > 1`` and more than one chunk,
-        the chunks are pushed through the static-batching engine in groups of
-        ``batch_size`` (chunks share each forward step — the throughput win). Groups
-        are formed over chunks SORTED by phoneme length (length bucketing): batching
-        similar-length prompts together minimizes left-padding, which cuts wasted
-        prefill compute and padding-induced numeric noise. On CPU (ONNX) or a single
-        chunk, each chunk goes through the single-sequence engine sequentially.
-        Output order always matches ``chunks``.
-        """
-        n = len(chunks)
-        engine = self._get_batch_engine() if (batch_size > 1 and n > 1) else None
-        # A single chunk (or batch_size=1) used to take the single-sequence
-        # engine. On CUDA the batch engine's fused CUDA graph beats it even
-        # at B=1 — measured 2.3 s → 0.38 s for one sentence — so every chunk
-        # goes through the batch engine there; groups of ``batch_size`` still
-        # decide how many share a forward.
-        if engine is None and self._fused_available():
-            engine = self._get_batch_engine()
+        """Synthesize chunks sequentially, preserving order (no join/watermark)."""
         phs = [phonemize_text_with_emotions(c) for c in chunks]
 
         def _one(ph: str) -> np.ndarray:
@@ -571,25 +472,7 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
                 **_cap_frames(sampling, max_expected_frames(ph)),
             )
 
-        if engine is None:
-            wavs: List[np.ndarray] = [_one(ph) for ph in phs]
-            return wavs
-
-        order = sorted(range(n), key=lambda i: len(phs[i]))
-        wavs = [None] * n
-        for i in range(0, n, batch_size):
-            idxs = order[i:i + batch_size]
-            reqs = [{
-                "phonemes": phs[j],
-                "speaker_emb": speaker_emb, "ref_codes": ref_codes,
-                "use_ref_codes": use_ref_codes,
-            } for j in idxs]
-            # Trần chung cho cả group = trần của row dài nhất — group đã được
-            # bucket theo độ dài phoneme nên trần vẫn sát với từng row.
-            group_cap = max(max_expected_frames(phs[j]) for j in idxs)
-            for j, w in zip(idxs, engine.generate_batch(reqs, **_cap_frames(sampling, group_cap))):
-                wavs[j] = w
-        return wavs
+        return [_one(ph) for ph in phs]
 
     def infer(
         self,
@@ -609,7 +492,6 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         silence_p: float = 0.15,
         crossfade_p: float = 0.0,
         apply_watermark: bool = True,
-        batch_size: Optional[int] = None,   # GPU: trần chunk/forward (None → self.max_batch_size; 1 → tắt batch)
         frame_cap: bool = True,
         **kwargs: Any,
     ) -> np.ndarray:
@@ -629,15 +511,13 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         if not chunks:
             return np.array([], dtype=np.float32)
 
-        bs = self.max_batch_size if batch_size is None else max(1, int(batch_size))
         sampling = dict(
             temperature=temperature, top_k=top_k, top_p=top_p,
             max_new_frames=max_new_frames, repetition_penalty=repetition_penalty,
             repetition_window=repetition_window, frame_cap=frame_cap,
         )
-        # GPU gộp các chunk vào cùng forward; CPU/1-chunk chạy tuần tự (xem _infer_chunks).
         all_wavs = self._infer_chunks(
-            chunks, speaker_emb, ref_codes, use_ref_codes, bs, sampling
+            chunks, speaker_emb, ref_codes, use_ref_codes, sampling
         )
 
         # Im lặng theo loại ranh giới: ngắt đoạn > hết câu > ngắt trong câu.
@@ -668,12 +548,7 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
     ) -> Generator[np.ndarray, None, None]:
         """Synthesize ``text`` and yield 48 kHz float32 audio as it is generated.
 
-        On CUDA every call goes through one shared scheduler (see
-        ``v3_turbo_serve/stream.py``): concurrent calls from different threads
-        share a CUDA graph and one codec session, so a server can stream to
-        many listeners at once — first audio in ~110-135 ms with up to 8
-        streams on an RTX 3060. On CPU/ONNX the engine's own frame-level
-        streaming runs, one call at a time.
+        Uses the CPU engine's native frame-level streaming and quality guards.
         """
         reject_unknown_kwargs(kwargs)
         speaker_emb, ref_codes = self._resolve_ref(voice, ref_audio, denoise, use_ref_codes)
@@ -684,17 +559,9 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
             repetition_penalty=repetition_penalty, repetition_window=repetition_window,
             frame_cap=frame_cap,
         )
-        # A shared scheduler has a fixed codec cadence/history window. Honor
-        # custom per-request settings on the native engine instead of ignoring them.
-        sched = (self._get_stream_scheduler()
-                 if chunk_frames is None and repetition_window == DEFAULT_REP_WINDOW else None)
-        if sched is not None:
-            per_chunk = self._stream_chunks_gpu(sched, chunks, speaker_emb, ref_codes,
-                                                use_ref_codes, max_new_frames, sampling)
-        else:
-            sampling["chunk_frames"] = 25 if chunk_frames is None else chunk_frames
-            per_chunk = self._stream_chunks_engine(chunks, speaker_emb, ref_codes,
-                                                   use_ref_codes, max_new_frames, sampling)
+        sampling["chunk_frames"] = 25 if chunk_frames is None else chunk_frames
+        per_chunk = self._stream_chunks_engine(chunks, speaker_emb, ref_codes,
+                                               use_ref_codes, max_new_frames, sampling)
         sr = self.sample_rate
         last_tail: Optional[int] = None
         subs = None
@@ -723,7 +590,7 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
     def _stream_chunks_engine(self, chunks, speaker_emb, ref_codes, use_ref_codes,
                               max_new_frames, sampling):
         """One audio iterator per text chunk from the engine's own streaming
-        (PyTorch single path or ONNX); a full ``infer`` per chunk if it has none."""
+        (ONNX); a full ``infer`` per chunk if it has none."""
         stream_fn = getattr(self.engine, "infer_stream", None)
         for chunk in chunks:
             ph = phonemize_text_with_emotions(chunk)
@@ -737,76 +604,6 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
             else:
                 gen_kwargs.pop("chunk_frames", None)
                 yield (self.engine.infer(**gen_kwargs),)
-
-    def _stream_chunks_gpu(self, sched, chunks, speaker_emb, ref_codes, use_ref_codes,
-                           max_new_frames, sampling):
-        """One audio iterator per text chunk through the stream scheduler.
-
-        Chunk ``i+1`` is submitted the moment chunk ``i``'s last frame is
-        generated (its tail audio is still being decoded), so one call holds
-        one scheduler slot and the join between chunks costs a prefill, not a
-        whole chunk's wait. Abandoning the iterator cancels whatever is queued.
-        """
-        phs = [phonemize_text_with_emotions(chunk) for chunk in chunks]
-
-        def submit(ci):
-            ph = phs[ci]
-            return sched.submit(
-                phonemes=ph, speaker_emb=speaker_emb, ref_codes=ref_codes,
-                use_ref_codes=use_ref_codes,
-                **_cap_frames(dict(sampling, max_new_frames=max_new_frames), max_expected_frames(ph)),
-            )
-
-        state = {"next": None}
-
-        def audio_of(handle, ci):
-            nxt = None
-            try:
-                if short_chunk_needs_guard(phs[ci]):
-                    first_handle = [handle]
-
-                    def collect():
-                        current = first_handle.pop() if first_handle else submit(ci)
-                        try:
-                            parts = [part for part in current if part is not None and len(part)]
-                            return np.concatenate(parts) if parts else np.zeros(0, np.float32)
-                        finally:
-                            current.close()
-
-                    cap = _cap_frames(dict(sampling, max_new_frames=max_new_frames),
-                                      max_expected_frames(phs[ci]))["max_new_frames"]
-                    wav = generate_with_retry(
-                        collect, lambda wav: wav, phs[ci], self.sample_rate, cap,
-                        self.babble_retries, check_babble=sampling.get("frame_cap", True),
-                        frame_count=lambda wav: round(len(wav) * 12.5 / self.sample_rate))
-                    if ci + 1 < len(chunks):
-                        nxt = submit(ci + 1)
-                    yield wav
-                else:
-                    for sub in handle:
-                        if nxt is None and ci + 1 < len(chunks) and handle.gen_done.is_set():
-                            nxt = submit(ci + 1)
-                        yield sub
-                if nxt is None and ci + 1 < len(chunks):
-                    nxt = submit(ci + 1)
-            finally:
-                handle.close()
-                state["next"] = nxt
-
-        if not chunks:
-            return
-        handle = submit(0)
-        try:
-            for ci in range(len(chunks)):
-                state["next"] = None
-                yield audio_of(handle, ci)
-                handle = state["next"]
-                if handle is None and ci + 1 < len(chunks):
-                    handle = submit(ci + 1)
-        finally:
-            for h in (handle, state["next"]):
-                if h is not None:
-                    h.close()
 
     def infer_batch(
         self,
@@ -824,24 +621,18 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         repetition_window: int = DEFAULT_REP_WINDOW,
         max_chars: int = 256,
         apply_watermark: bool = True,
-        batch_size: Optional[int] = None,
         frame_cap: bool = True,
         **kwargs: Any,
     ) -> List[np.ndarray]:
         """Synthesize many texts, returning one waveform each (same order as ``texts``).
 
-        All texts share one voice (resolved once). On the PyTorch/GPU backend the
-        chunks from *every* text are flattened and batched together in groups of
-        ``batch_size`` — so even many short texts fill the batch and share forward steps.
-        On CPU (ONNX) this runs sequentially. Output equals per-text ``infer`` (equivalent,
-        not bit-identical to the single path, since sampling runs batched).
+        All texts share one voice (resolved once) and run sequentially on CPU.
         """
         reject_unknown_kwargs(kwargs)
         if not texts:
             return []
 
         speaker_emb, ref_codes = self._resolve_ref(voice, ref_audio, denoise, use_ref_codes)
-        bs = self.max_batch_size if batch_size is None else max(1, int(batch_size))
         sampling = dict(
             temperature=temperature, top_k=top_k, top_p=top_p,
             max_new_frames=max_new_frames, repetition_penalty=repetition_penalty,
@@ -864,7 +655,7 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
             return [empty for _ in texts]
 
         flat_wavs = self._infer_chunks(
-            flat_chunks, speaker_emb, ref_codes, use_ref_codes, bs, sampling
+            flat_chunks, speaker_emb, ref_codes, use_ref_codes, sampling
         )
 
         # Gom wav về đúng text (thứ tự flat_wavs khớp flat_chunks/owner), rồi join từng text.
@@ -884,8 +675,4 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         return results
 
     def close(self) -> None:
-        if self._stream_sched is not None:
-            self._stream_sched.close()
-            self._stream_sched = None
         self.engine = None
-        self._batch_engine = None

@@ -25,7 +25,7 @@ jobs:
       - name: Install dependencies
         run: |
           uv sync --group dev --frozen # NOSONAR: --no-build is omitted as local editable packages must be built from source
-          uv pip install torch==2.8.0 torchaudio==2.8.0 --index-url https://download.pytorch.org/whl/cpu --no-build
+          uv run --frozen --no-sync python -c "import importlib.util; assert importlib.util.find_spec('torch') is None"
 
       - name: Run tests
         run: uv run --frozen --no-sync --no-build pytest -v --tb=short   # env đã sync ở bước trên; không build gì lúc chạy

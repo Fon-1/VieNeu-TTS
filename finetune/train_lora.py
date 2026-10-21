@@ -12,8 +12,9 @@ Needs a CUDA GPU (≈6 GB for the defaults) and the ``finetune`` extra:
 Outputs (under ``--output-dir/<run>``):
     adapter/            LoRA adapter (PEFT layout) — small, load it with merge_lora.py
     checkpoint-*/       intermediate adapters
-    merged/             full model ready for ``Vieneu(mode="v3turbo", backbone_repo="…/merged")``
-                        (written when --merge is set)
+    merged/             PyTorch safetensors checkpoint (written when --merge is set)
+                        Needs a separate ONNX backbone export and validation before
+                        use with this fork's CPU-only Vieneu runtime; see merge_lora.py.
 """
 from __future__ import annotations
 

@@ -95,12 +95,16 @@ _TIED = ("text_lm_head.weight", "semantic_backbone.embed_tokens.weight")
 
 def export_merged(model, tokenizer, base_repo: str, out_dir: str | Path, *, subfolder: str = "update",
                   dtype: torch.dtype = torch.bfloat16) -> Path:
-    """Write a merged model in the same layout as the official repo, loadable with
-    ``Vieneu(mode="v3turbo", backbone_repo=<out_dir>)`` (PyTorch/GPU backend)::
+    """Write a merged PyTorch safetensors checkpoint, not an ONNX backbone::
 
         out_dir/
           config.json, speaker_encoder.onnx, denoiser.onnx     (copied from the base repo)
           <subfolder>/config.json, model.safetensors, tokenizer files
+
+    The CPU-only runtime cannot load this checkpoint directly. A separate export
+    of prefill/decode_step/acoustic_cached, shared weights, heads/embeddings and
+    matching config/tokenizer is required, followed by fp32/quantization validation.
+    Copying the auxiliary speaker/denoiser graphs does not export the LoRA weights.
     """
     from safetensors.torch import save_file
     out = Path(out_dir)

@@ -1,7 +1,4 @@
 """Exercise real generation/retry control flow with synthetic codec output."""
-import ast
-import math
-from pathlib import Path
 import threading
 from types import SimpleNamespace
 
@@ -9,7 +6,6 @@ import numpy as np
 import pytest
 
 from vieneu._v3_turbo_engine.onnx_runtime_lite import OnnxV3LiteEngine
-from vieneu_utils import core_utils as core
 
 
 def fake_onnx(attempts, retries=2):
@@ -91,33 +87,3 @@ def test_short_stream_buffers_retry_before_first_yield():
     assert np.any(first) and len(first) == 6 * 3840
     assert state["attempt"] == 1
     stream.close()
-
-
-def test_batch_retry_cannot_violate_floor_without_loading_torch():
-    path = Path(__file__).resolve().parents[1] / "src/vieneu/v3_turbo_serve/engine.py"
-    tree = ast.parse(path.read_text(encoding="utf-8"))
-    cls = next(n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == "V3TurboBatchEngine")
-    method = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "generate_batch")
-    method.decorator_list = []
-    module = ast.Module(body=[ast.ImportFrom(module="__future__", names=[ast.alias(name="annotations")], level=0),
-                              method], type_ignores=[])
-    import logging
-    namespace = {**vars(core), "np": np, "math": math, "DEFAULT_REP_WINDOW": 64,
-                 "_min_expected_frames": lambda ph: 3, "logger": logging.getLogger(__name__)}
-    exec(compile(ast.fix_missing_locations(module), str(path), "exec"), namespace)
-
-    class Codes:
-        def __init__(self, n):
-            self.n = n
-        def __len__(self):
-            return self.n
-        def cpu(self):
-            return self
-
-    attempts = iter([[Codes(13)], [Codes(1)]])
-    engine = SimpleNamespace(babble_retries=1,
-        _generate_codes_batch=lambda *a, **kw: next(attempts),
-        tts=SimpleNamespace(sample_rate=48000,
-                            _decode_codes=lambda c: np.full(c.n * 3840, .1, np.float32)))
-    wav = namespace["generate_batch"](engine, [{"phonemes": "a"}], repetition_penalty=1, max_retries=1)[0]
-    assert len(wav) == 13 * 3840

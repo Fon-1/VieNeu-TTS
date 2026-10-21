@@ -1,6 +1,5 @@
 import time
 import gc
-import sys
 import gradio as gr
 import soundfile as sf
 
@@ -92,15 +91,8 @@ def wrap_with_estimate(synthesize_fn):
             yield audio_path, status_text, estimate_text
     return wrapper
 
-def cleanup_gpu_memory():
-    """Aggressively cleanup GPU memory (CUDA, MPS)"""
-    if 'torch' in sys.modules:
-        import torch
-        if hasattr(torch, 'cuda') and torch.cuda.is_available():
-            torch.cuda.empty_cache()
-            torch.cuda.synchronize()
-        if hasattr(torch, 'backends') and hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
-            torch.mps.empty_cache()
+def cleanup_memory():
+    """Collect released CPU model/audio objects."""
     gc.collect()
 
 def validate_audio_duration(audio_path):

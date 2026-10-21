@@ -17,11 +17,8 @@ from vieneu_utils.core_utils import join_audio_chunks
 @pytest.fixture
 def turbo(monkeypatch):
     tts = v3turbo.V3TurboVieNeuTTS.__new__(v3turbo.V3TurboVieNeuTTS)
-    tts.sample_rate, tts.max_batch_size, tts.babble_retries = 1000, 4, 2
+    tts.sample_rate, tts.babble_retries = 1000, 2
     tts._resolve_ref = lambda *a: (np.ones(192), None)
-    tts._get_batch_engine = lambda: None
-    tts._fused_available = lambda: False
-    tts._get_stream_scheduler = lambda: None
     calls = []
 
     def infer(**kw):
