@@ -34,7 +34,10 @@ from typing import Generator, List, Optional, Tuple, Union
 import numpy as np
 
 from .rep_history import DEFAULT_REP_WINDOW, RepetitionHistory
-from vieneu_utils.core_utils import (BABBLE_MAX_RETRIES, babble_suspect, babble_prefer, babble_log_line, CODEC_SAMPLES_PER_FRAME, pad_to_codec_frame)
+from vieneu_utils.core_utils import (
+    BABBLE_MAX_RETRIES, CODEC_SAMPLES_PER_FRAME, pad_to_codec_frame,
+    check_sampling, generate_with_retry, short_chunk_needs_guard,
+)
 import logging
 
 _V3_REPO = "pnnbao-ump/VieNeu-TTS-v3-Turbo"
@@ -76,7 +79,6 @@ class OnnxV3LiteEngine:
         onnx_subfolder: str = "onnx_update",   # fp32 backbone (mặc định); "onnx_int8" = int8
         codec_dir: Optional[str] = None,
         threads: int = 0,
-        **_kw,
     ):
         import onnxruntime as ort
 
@@ -258,22 +260,23 @@ class OnnxV3LiteEngine:
             logits[idx] = np.where(sel < 0, sel * rep_pen, sel / rep_pen)
         if not (temperature and temperature > 0):
             return int(logits.argmax())
-        logits = logits / temperature
+        logits = logits / max(temperature, 1e-6)
         V = logits.shape[-1]
         # top_k FIRST → sort/softmax/choice run over just the k candidates, not the full
         # vocab. Identical distribution, but drops a full-vocab argsort+softmax each call —
         # ~1.5x faster sampling (≈1/3 of per-frame CPU time on the lite ONNX path).
         if top_k and 0 < int(top_k) < V:
             k = int(top_k)
-            cand = np.argpartition(logits, -k)[-k:]            # k chỉ số lớn nhất (chưa sort)
+            kth = np.partition(logits, -k)[-k]
+            cand = np.flatnonzero(logits >= kth)  # retain ties, like the tensor samplers
         else:
             cand = np.arange(V)
         cs = logits[cand]
         order = np.argsort(cs)[::-1]                            # sort CHỈ trên k ứng viên
         cand = cand[order]
         p = _softmax(cs[order])
-        if top_p and top_p < 1.0:
-            keep = (np.cumsum(p) - p) < top_p                   # nucleus trong tập ứng viên
+        if 0.0 < top_p < 1.0:
+            keep = np.r_[True, np.cumsum(p)[:-1] <= top_p]
             p = p * keep
             p = p / p.sum()
         return int(cand[np.random.choice(cand.shape[-1], p=p)])
@@ -324,8 +327,7 @@ class OnnxV3LiteEngine:
             feed[f"past_v_{i}"] = pv[i]
         return feed
 
-    def _acoustic_frame(self, h, temperature, top_k, top_p, rep_pen, hist,
-                         frames_recent=None, frame_block_n=0):
+    def _acoustic_frame(self, h, temperature, top_k, top_p, rep_pen, hist):
         H = self.hidden
         cond = h[0].astype(np.float32)
         txt = self.text_emb[self.sgs].astype(np.float32)
@@ -339,16 +341,6 @@ class OnnxV3LiteEngine:
 
         def samp(ch, vec):
             logits = vec.astype(np.float32) @ self.audio_emb[ch].T   # (Va,)
-            # ── frame-level n-gram block ───────────────────────────────
-            if frames_recent and frame_block_n > 0:
-                blocked = set()
-                for rf in frames_recent[-frame_block_n:]:
-                    if all(codes[c] == rf[c] for c in range(ch)):
-                        blocked.add(rf[ch])
-                if blocked:
-                    logits = logits.copy()
-                    idx = np.fromiter(blocked, dtype=np.int64, count=len(blocked))
-                    logits[idx] = -1e9
             # ── per-channel code repetition penalty (original) ───────
             prev = hist[ch] if hist is not None else None
             code = self._sample(logits, temperature, top_k, top_p, rep_pen, prev)
@@ -396,8 +388,11 @@ class OnnxV3LiteEngine:
               ref_audio=None, ref_text=None, ref_phonemes=None,
               temperature: float = 0.8, top_k: int = 25, top_p: float = 0.95,
               max_new_frames: int = 300, repetition_penalty: float = 1.2,
-              repetition_window: int = DEFAULT_REP_WINDOW, frame_cap: bool = True,
-              frame_block_n: int = 8, **_kw):
+              repetition_window: int = DEFAULT_REP_WINDOW, frame_cap: bool = True):
+        temperature, top_k, top_p, repetition_penalty = check_sampling(
+            temperature, top_k, top_p, repetition_penalty)
+        if ref_text is not None or ref_phonemes is not None:
+            raise TypeError("Turbo does not condition on ref_text or ref_phonemes")
         if ref_codes is None and ref_audio is not None:
             speaker_emb, ref_codes = self.prepare_reference(ref_audio, use_ref_codes=use_ref_codes)
         if phonemes is None:
@@ -424,18 +419,11 @@ class OnnxV3LiteEngine:
                 Tprompt = prompt_embeds.shape[1]
                 hist = RepetitionHistory(self.n_vq, repetition_window) if not math.isclose(repetition_penalty, 1.0) else None
                 frames: List[np.ndarray] = []
-                frames_recent: List[tuple] = []
                 for t in range(max_new_frames):
                     codes, eos = self._acoustic_frame(
                         h, temperature, top_k, top_p, repetition_penalty, hist,
-                        frames_recent=frames_recent if frame_block_n > 0 else None,
-                        frame_block_n=frame_block_n,
                     )
                     frames.append(np.asarray(codes, dtype=np.int64))
-                    if frame_block_n > 0:
-                        frames_recent.append(tuple(codes))
-                        if len(frames_recent) > max(frame_block_n * 2, 32):
-                            frames_recent = frames_recent[-frame_block_n:]
                     if eos:
                         break
                     slot = np.full((1, 1, self.n_vq + 1), self.audio_pad, dtype=np.int64)
@@ -452,28 +440,10 @@ class OnnxV3LiteEngine:
                     past_v = [out[1 + self.L + i] for i in range(self.L)]
             return frames
 
-        frames = _gen_once()
-        if not frames:
-            return np.zeros(0, dtype=np.float32)
-        wav = self._decode_codes(np.stack(frames))                 # (T, n_vq) → wav
-        # Babble guard (cùng logic engine PyTorch — xem core_utils.babble_suspect).
-        retries = int(getattr(self, "babble_retries", BABBLE_MAX_RETRIES))
-        if retries > 0 and frame_cap:
-            sr = int(getattr(self, "sample_rate", 48_000))
-            best = babble_suspect(wav, sr, phonemes, max_new_frames, len(frames))
-            tries = 0
-            while best[0] and tries < retries:
-                f2 = _gen_once()
-                tries += 1
-                if not f2:
-                    continue
-                w2 = self._decode_codes(np.stack(f2))
-                cand = babble_suspect(w2, sr, phonemes, max_new_frames, len(f2))
-                if babble_prefer(cand, best):
-                    frames, wav, best = f2, w2, cand
-            if tries:
-                logging.getLogger("Vieneu.V3Turbo.ONNX").info("🔁 " + babble_log_line(best, tries, max_new_frames))
-        return wav
+        return generate_with_retry(
+            _gen_once, lambda frames: self._decode_codes(np.stack(frames)),
+            phonemes, self.SAMPLE_RATE, max_new_frames,
+            getattr(self, "babble_retries", BABBLE_MAX_RETRIES), check_babble=frame_cap)
 
     # ── streaming synthesis (native, frame-level) ──────────────────────────────
     def _stream_new_state(self) -> dict:
@@ -513,23 +483,27 @@ class OnnxV3LiteEngine:
                      max_new_frames: int = 300, chunk_frames: int = 25,
                      repetition_penalty: float = 1.2,
                      repetition_window: int = DEFAULT_REP_WINDOW,
-                     frame_cap: bool = True, **_kw) -> Generator[np.ndarray, None, None]:
+                     frame_cap: bool = True) -> Generator[np.ndarray, None, None]:
         """Native low-latency streaming: yields 48 kHz audio as frames are produced.
 
         Uses the MOSS streaming codec (decode_step), which is bit-exact to the full
         decoder, so streamed audio matches non-streaming quality with no boundary
         clicks. Falls back to a single ``infer`` if the streaming codec is missing.
         """
-        if self.sess_codec_step is None or self._codec_stream_spec is None:
+        temperature, top_k, top_p, repetition_penalty = check_sampling(
+            temperature, top_k, top_p, repetition_penalty)
+        if phonemes is None:
+            from vieneu_utils.phonemize_text import phonemize_text_with_emotions
+            phonemes = phonemize_text_with_emotions(text)
+        # Short chunks must finish validation before any irreversible audio is emitted.
+        if (short_chunk_needs_guard(phonemes) or self.sess_codec_step is None
+                or self._codec_stream_spec is None):
             yield self.infer(phonemes=phonemes, text=text, ref_codes=ref_codes,
                              speaker_emb=speaker_emb, use_ref_codes=use_ref_codes,
                              temperature=temperature, top_k=top_k, top_p=top_p,
                              max_new_frames=max_new_frames, repetition_penalty=repetition_penalty,
-                             repetition_window=repetition_window)
+                             repetition_window=repetition_window, frame_cap=frame_cap)
             return
-        if phonemes is None:
-            from vieneu_utils.phonemize_text import phonemize_text_with_emotions
-            phonemes = phonemize_text_with_emotions(text)
         if frame_cap:
             from vieneu_utils.core_utils import max_expected_frames
             max_new_frames = min(max_new_frames, max_expected_frames(phonemes))

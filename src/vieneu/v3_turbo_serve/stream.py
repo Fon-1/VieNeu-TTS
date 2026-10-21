@@ -58,7 +58,7 @@ from typing import Any, Dict, List, Optional
 import numpy as np
 import torch
 
-from vieneu_utils.core_utils import check_sampling
+from vieneu_utils.core_utils import check_sampling, max_expected_frames
 from .._v3_turbo_engine.rep_history import DEFAULT_REP_WINDOW
 from .fused import GpuRepHistory, StaticBackbone, acoustic_frame_gpu, sample_gpu_rows
 
@@ -288,19 +288,23 @@ class V3TurboStreamScheduler:
     def submit(self, *, phonemes: str, speaker_emb, ref_codes, use_ref_codes: bool = True,
                temperature: float = 0.8, top_k: int = 25, top_p: float = 0.95,
                repetition_penalty: float = 1.2, max_new_frames: int = 300,
-               repetition_window: Optional[int] = None) -> StreamHandle:
+               repetition_window: Optional[int] = None, frame_cap: bool = True) -> StreamHandle:
         # Checked in the caller's thread: a bad value must fail this call, not
         # the worker every stream shares (NaN reaching multinomial on CUDA is a
         # device-side assert that poisons the whole process).
         temperature, top_k, top_p, repetition_penalty = check_sampling(
             temperature, top_k, top_p, repetition_penalty)
         if repetition_window is not None and int(repetition_window) != self.repetition_window:
-            logger.debug("stream: repetition_window=%s ignored, scheduler uses %d",
-                         repetition_window, self.repetition_window)
+            raise ValueError(f"Scheduler repetition_window is fixed at {self.repetition_window}")
+        max_new_frames = int(max_new_frames)
+        if max_new_frames <= 0:
+            raise ValueError("max_new_frames must be positive")
+        if frame_cap:
+            max_new_frames = min(max_new_frames, max_expected_frames(phonemes))
         h = StreamHandle(self, dict(
             phonemes=phonemes, speaker_emb=speaker_emb, ref_codes=ref_codes,
             use_ref_codes=use_ref_codes, temperature=temperature, top_k=top_k, top_p=top_p,
-            repetition_penalty=repetition_penalty, max_new_frames=max(0, int(max_new_frames)),
+            repetition_penalty=repetition_penalty, max_new_frames=max_new_frames,
         ))
         with self._cv:   # same lock as _shutdown: nothing is queued after its drain
             if self._error is not None:

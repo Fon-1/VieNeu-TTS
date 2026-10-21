@@ -443,8 +443,7 @@ def synthesize_speech(text: str, voice_choice: str, custom_audio, mode_tab: str,
                 ph = phonemize_text_with_emotions(chunk)
                 chunk_wav = tts.engine.infer(
                     phonemes=ph, speaker_emb=v3_speaker_emb, ref_codes=ref_codes,
-                    use_ref_codes=True,
-                    temperature=temperature, max_new_frames=300)
+                    use_ref_codes=True, **_turbo_sampling_kwargs(temperature, max_new_frames=300))
                 now = time.time()
                 chunk_durations.append(now - last_t)
                 last_t = now
@@ -491,6 +490,14 @@ def synthesize_conversation_with_empty_estimate(*args):
 _STOP_EVENT = threading.Event()
 
 # --- 3. CONVERSATION LOGIC ---
+
+def _turbo_sampling_kwargs(temperature, **extra):
+    """Sampling knobs only Turbo understands; Nano (flow matching) rejects them."""
+    from vieneu.v3nano import V3NanoVieNeuTTS
+    if isinstance(tts, V3NanoVieNeuTTS):
+        return {}
+    return {"temperature": temperature, **extra}
+
 
 def _synthesize_conversation_v3(lines, mapping, temperature, max_chars_chunk, silence_duration):
     """v3 Turbo conversation: batch the WHOLE conversation at batch size 32.
@@ -543,8 +550,8 @@ def _synthesize_conversation_v3(lines, mapping, temperature, max_chars_chunk, si
             v_id = (cfg or {}).get('voice') or tts._default_voice
             yield None, f"⏳ [{li+1}/{len(lines)}] {line['speaker']}: {line['text'][:30]}..."
             try:
-                wav = tts.infer(line['text'], voice=v_id,
-                                temperature=temperature, max_chars=max_chars_chunk)
+                wav = tts.infer(line['text'], voice=v_id, max_chars=max_chars_chunk,
+                                **_turbo_sampling_kwargs(temperature))
             except Exception as e:
                 print(f"❌ Lỗi câu {li+1}: {e}")
                 continue

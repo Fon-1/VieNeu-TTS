@@ -8,8 +8,7 @@ import numpy as np
 
 # ─── Regex ───────────────────────────────────────────────────────────────────
 
-RE_NEWLINE          = re.compile(r'[\r\n]+')  # dùng chung cho cả v1 và v2
-RE_SENTENCE_FINDALL = re.compile(r'[^.!?]+[.!?]*|[.!?]+')
+RE_NEWLINE = re.compile(r'[\r\n]+')
 
 # Một "từ" để đóng gói chunk: coi NGUYÊN một thẻ <en>...</en> là một token không
 # thể tách (thẻ chứa khoảng trắng như "<en>u s d</en>" sẽ vỡ nếu .split() theo
@@ -21,14 +20,12 @@ def _tokenize_keep_en(s: str) -> List[str]:
     """Tách ``s`` thành token, giữ NGUYÊN mỗi cụm ``<en>...</en>``."""
     return RE_TOKEN_KEEP_EN.findall(s)
 
-# v1 only
-RE_SENTENCE_END = re.compile(r'(?<=[\.\!\?\…])\s+')
 RE_MINOR_PUNCT  = re.compile(r'(?<=[\,\;\:\-\–\—])\s+')
 
 # ─── Tách câu nhận biết ngoặc/trích dẫn ──────────────────────────────────────
 # Dấu kết câu nằm BÊN TRONG một cặp ngoặc/trích dẫn KHÔNG phải ranh giới câu:
 #   Có phải ... kiểu như: "Rồi sao nữa? Mình phải làm đến bao giờ?", đúng không anh?
-# là MỘT câu, không phải ba. Cắt theo regex thuần (RE_SENTENCE_END) sẽ vỡ câu này
+# là MỘT câu, không phải ba. Cắt theo regex thuần sẽ vỡ câu này
 # thành mảnh, mảnh cuối ", đúng không anh?" mở đầu bằng dấu phẩy — không phải câu.
 #
 # Cố tình BỎ nháy đơn ' và ’ khỏi danh sách: chúng trùng với dấu lược trong
@@ -43,22 +40,6 @@ _SYMMETRIC_QUOTE = '"'   # cùng một ký tự vừa mở vừa đóng -> dùng
 _SENT_END_CHARS  = frozenset('.!?…')
 # Dấu đóng bám NGAY SAU dấu kết câu vẫn thuộc về câu đó: `bao giờ?"` , `(thế à!)`
 _TRAILING_CLOSE = _CLOSERS | frozenset('"\'’”')
-
-# v2 noise cleanup
-_NOISE_RULES: List[Tuple[re.Pattern, str]] = [
-    (re.compile(r'([.!?])[.,;:]+'), r'\1'),
-    (re.compile(r'[.,;:]+([.!?])'), r'\1'),
-    (re.compile(r'\s+[,;]\s+'),     ' '),
-    (re.compile(r' {2,}'),          ' '),
-]
-_MULTI_PUNCT = re.compile(r'([.!?])\s*[.!?]+')
-
-# ─── Data class ──────────────────────────────────────────────────────────────
-
-@dataclass
-class PhoneChunk:
-    text: str
-    is_sentence_end: bool  # True = kết thúc câu thật | False = cắt nhân tạo
 
 # ─── Audio utils ─────────────────────────────────────────────────────────────
 
@@ -227,6 +208,36 @@ def pause_pad_samples(prev_wav: np.ndarray, next_wav: np.ndarray, sr: int, pause
     return max(0, int(pause_s * sr) - tail - lead)
 
 
+class StreamingSilence:
+    """Track a chunk's trailing silence across arbitrary codec block boundaries.
+
+    Windows stay aligned to the start of the text chunk, matching edge_silence
+    on the concatenated audio. Only an unfinished 10-ms window is retained.
+    """
+
+    def __init__(self, sr: int):
+        self.win = max(1, int(sr * .01))
+        self.samples = self.scanned = self.last_active_end = 0
+        self.pending = np.zeros(0, dtype=np.float32)
+
+    @property
+    def tail(self) -> int:
+        return self.samples - self.last_active_end
+
+    def update(self, block: np.ndarray) -> None:
+        block = np.asarray(block, dtype=np.float32).reshape(-1)
+        self.samples += block.size
+        data = np.concatenate([self.pending, block]) if self.pending.size else block
+        n = data.size // self.win
+        if n:
+            env = np.abs(data[:n * self.win]).reshape(n, self.win).mean(1)
+            active = np.flatnonzero(env > 10 ** (EDGE_THRESH_DB / 20))
+            if active.size:
+                self.last_active_end = self.scanned + (int(active[-1]) + 1) * self.win
+            self.scanned += n * self.win
+        self.pending = data[n * self.win:].copy()
+
+
 def join_audio_chunks(
     chunks: List[np.ndarray],
     sr: int,
@@ -244,8 +255,8 @@ def join_audio_chunks(
     ``silence_ps`` thì ``silence_p``/``crossfade_p`` bị bỏ qua; khe thiếu giá trị
     nghỉ 0 (nối thẳng).
 
-    Không có ``silence_ps`` (đường v1/v2): chèn ``silence_p`` giây zeros, hoặc
-    crossfade ``crossfade_p`` giây, hoặc nối thẳng — giữ nguyên như cũ.
+    Không có ``silence_ps``: chèn ``silence_p`` giây zeros, hoặc crossfade
+    ``crossfade_p`` giây, hoặc nối thẳng.
     """
     if not chunks:
         return np.array([], dtype=np.float32)
@@ -286,7 +297,7 @@ def join_audio_chunks(
 
     return final_wav
 
-# ─── v1: split raw text ──────────────────────────────────────────────────────
+# ─── Shared text splitting for v3 ──────────────────────────────────────────
 
 def _scan_sentences(text: str, quote_aware: bool = True) -> Tuple[List[str], bool]:
     """Quét ``text`` một lượt, cắt ở dấu ``.!?…`` KHÔNG nằm trong ngoặc/trích dẫn.
@@ -552,209 +563,9 @@ def _classify_gap(chunk: str) -> str:
     """Phân loại ranh giới NGAY SAU ``chunk`` dựa trên dấu câu cuối: hết câu
     (``.!?``) -> ``"sentence"``; còn lại (``,;:`` hoặc cắt cưỡng bức giữa câu)
     -> ``"minor"``. Ranh giới ``"para"`` (ngắt đoạn) do caller gán riêng."""
-    c = chunk.rstrip()
-    return "sentence" if c and c[-1] in ".!?" else "minor"
+    c = chunk.rstrip().rstrip(')]}"\'’”»›」』')
+    return "sentence" if c and c[-1] in ".!?…" else "minor"
 
-
-def split_text_into_chunks_with_gaps(
-    text: str, max_chars: int = 256
-) -> Tuple[List[str], List[str]]:
-    """Như :func:`split_text_into_chunks` nhưng trả kèm loại ranh giới GIỮA các
-    chunk để ghép audio nghỉ dài/ngắn khác nhau.
-
-    Trả về ``(chunks, gaps)`` với ``gaps[i] in {"para","sentence","minor"}`` là
-    ranh giới giữa ``chunks[i]`` và ``chunks[i+1]`` (``len(gaps) == len(chunks)-1``):
-      * ``"para"``     — hai chunk khác ĐOẠN (cách nhau bởi ``\\n``) -> nghỉ dài
-      * ``"sentence"`` — hết câu (chunk trái tận cùng ``.!?``)       -> nghỉ vừa
-      * ``"minor"``    — ngắt trong câu (``,;:`` / cắt cưỡng bức)     -> gần như liền
-    """
-    if not text:
-        return [], []
-
-    paragraphs = RE_NEWLINE.split(text.strip())
-    chunks: List[str] = []
-    gaps: List[str] = []
-    for para in paragraphs:
-        para = para.strip()
-        if not para:
-            continue
-        para_chunks = split_text_into_chunks(para, max_chars=max_chars)
-        if not para_chunks:
-            continue
-        if chunks:                       # ranh giới với đoạn TRƯỚC đó là ngắt đoạn
-            gaps.append("para")
-        for j, ch in enumerate(para_chunks):
-            if j > 0:                    # ranh giới trong CÙNG đoạn: theo dấu câu
-                gaps.append(_classify_gap(para_chunks[j - 1]))
-            chunks.append(ch)
-
-    return chunks, gaps
-
-# ─── v2 helpers ──────────────────────────────────────────────────────────────
-
-def _pick_strongest(m: re.Match) -> str:
-    s = m.group(0)
-    return '!' if '!' in s else '?' if '?' in s else '.'
-
-
-def _clean_phoneme_noise(text: str) -> str:
-    for pattern, repl in _NOISE_RULES:
-        text = pattern.sub(repl, text)
-    return _MULTI_PUNCT.sub(_pick_strongest, text).strip()
-
-
-def _find_best_split(text: str, max_size: int) -> Tuple[int, bool]:
-    mid = max_size // 2
-    best_comma_pos, best_comma_dist = -1, max_size
-    best_space_pos, best_space_dist = -1, max_size
-
-    for i in range(min(max_size, len(text))):
-        ch = text[i]
-        if ch == ',':
-            d = abs(i - mid)
-            if d < best_comma_dist:
-                best_comma_dist, best_comma_pos = d, i
-        elif ch == ' ':
-            d = abs(i - mid)
-            if d < best_space_dist:
-                best_space_dist, best_space_pos = d, i
-
-    if best_comma_pos != -1:
-        return best_comma_pos, True
-    if best_space_pos != -1:
-        return best_space_pos, False
-    return -1, False
-
-
-def _smart_split_body(text: str, max_chunk_size: int) -> List[str]:
-    result: List[str] = []
-    stack = [text.strip()]
-
-    while stack:
-        seg = stack.pop()
-        if not seg:
-            continue
-        if len(seg) <= max_chunk_size:
-            result.append(seg)
-            continue
-
-        pos, _ = _find_best_split(seg, max_chunk_size)
-        if pos != -1:
-            left  = seg[:pos].rstrip()
-            right = seg[pos + 1:].lstrip()
-        else:
-            cut = max_chunk_size
-            while cut > 0 and seg[cut - 1] != ' ':
-                cut -= 1
-            if cut == 0:
-                cut = max_chunk_size
-            left  = seg[:cut].rstrip()
-            right = seg[cut:].lstrip()
-
-        if right:
-            stack.append(right)
-        if left:
-            stack.append(left)
-
-    return result
-
-
-def _split_sentence(sent: str, max_chunk_size: int) -> List[PhoneChunk]:
-    sent = sent.strip()
-    if not sent:
-        return []
-
-    if sent[-1] in '.!?':
-        body, punct = sent[:-1].rstrip(), sent[-1]
-    else:
-        body, punct = sent, '.'
-
-    if not body:
-        return []
-
-    if len(sent) <= max_chunk_size:
-        return [PhoneChunk(text=body + punct, is_sentence_end=True)]
-
-    sub_chunks = _smart_split_body(body, max_chunk_size)
-    if not sub_chunks:
-        return [PhoneChunk(text=punct, is_sentence_end=True)]
-
-    last_idx = len(sub_chunks) - 1
-    return [
-        PhoneChunk(
-            text=chunk + (punct if i == last_idx else '.'),
-            is_sentence_end=(i == last_idx),
-        )
-        for i, chunk in enumerate(sub_chunks)
-        if chunk
-    ]
-
-# ─── v2: split phoneme string ────────────────────────────────────────────────
-
-def split_into_chunks_v2(
-    full_phones: str,
-    max_chunk_size: int = 256,
-    min_chunk_size: int = 10,
-) -> List[PhoneChunk]:
-    """
-    Phân đoạn chuỗi phoneme thành các PhoneChunk.
-      is_sentence_end=True  → kết thúc câu thật → cần silence
-      is_sentence_end=False → cắt nhân tạo → không cần silence
-    """
-    if not full_phones:
-        return []
-
-    full_phones = _clean_phoneme_noise(full_phones)
-
-    raw_parts: List[PhoneChunk] = []
-    for para in RE_NEWLINE.split(full_phones):
-        para = para.strip()
-        if not para:
-            continue
-        for sent in RE_SENTENCE_FINDALL.findall(para):
-            sent = sent.strip()
-            if sent:
-                raw_parts.extend(_split_sentence(sent, max_chunk_size))
-
-    if not raw_parts:
-        return []
-
-    merged: List[PhoneChunk] = []
-    i, n = 0, len(raw_parts)
-    while i < n:
-        cur = raw_parts[i]
-        while len(cur.text) < min_chunk_size and i + 1 < n:
-            nxt       = raw_parts[i + 1]
-            candidate = cur.text.rstrip('.!?').rstrip() + ' ' + nxt.text
-            if len(candidate) <= max_chunk_size:
-                cur = PhoneChunk(text=candidate, is_sentence_end=nxt.is_sentence_end)
-                i += 1
-            else:
-                break
-        merged.append(cur)
-        i += 1
-
-    if len(merged) >= 2 and len(merged[-1].text) < min_chunk_size:
-        last      = merged.pop()
-        candidate = merged[-1].text.rstrip('.!?').rstrip() + ' ' + last.text
-        if len(candidate) <= max_chunk_size:
-            merged[-1] = PhoneChunk(text=candidate, is_sentence_end=last.is_sentence_end)
-        else:
-            merged.append(last)
-
-    return merged
-
-
-def get_silence_duration_v2(chunk: PhoneChunk) -> float:
-    """
-    Silence sau chunk (giây).
-      is_sentence_end=False → 0.0s
-      kết thúc '!'/'?' → 0.4s
-      kết thúc '.' → 0.3s
-    """
-    if not chunk.is_sentence_end:
-        return 0.0
-    return 0.4 if chunk.text.strip()[-1] in '!?' else 0.3
 
 # ─── Misc ────────────────────────────────────────────────────────────────────
 
@@ -763,16 +574,6 @@ def env_bool(name: str, default: bool = False) -> bool:
     if v is None:
         return default
     return v.strip().lower() in ('1', 'true', 'yes', 'y', 'on')
-
-
-def trust_remote_code_enabled() -> bool:
-    """``trust_remote_code`` for user-supplied model repos (``VIENEU_TRUST_REMOTE_CODE=1``).
-
-    Off by default: the v1/v2 checkpoints are stock Qwen2/Qwen3 models that need no
-    custom code, while a repo id typed into the Web UI can point anywhere — with
-    remote code on, loading it runs that repo's Python on this machine.
-    """
-    return env_bool("VIENEU_TRUST_REMOTE_CODE", default=False)
 
 
 def check_sampling(temperature, top_k, top_p, repetition_penalty) -> Tuple[float, int, float, float]:
@@ -795,6 +596,11 @@ def check_sampling(temperature, top_k, top_p, repetition_penalty) -> Tuple[float
     if not (math.isfinite(rp) and 1e-3 <= rp <= 1e3):
         raise ValueError(f"repetition_penalty must be between 0.001 and 1000, got {repetition_penalty!r}")
     return t, k, p, rp
+
+
+def reject_unknown_kwargs(kwargs: dict) -> None:
+    if kwargs:
+        raise TypeError("Unsupported argument(s): " + ", ".join(sorted(kwargs)))
 
 # ── Babble guard (chunk rất ngắn "nói thêm") ─────────────────────────────────
 # Chunk 1-3 tiếng thỉnh thoảng bắn trượt stop token rồi bịa thêm một từ cho
@@ -915,3 +721,93 @@ def babble_log_line(best, tries: int, cap: int) -> str:
     what = f"chunk {best[1]} tiếng: {best[2]} cụm âm" if best[1] else "cue đứng một mình"
     return (f"babble guard: {what}, {best[3]}/{cap} frame sau {tries} lần sinh lại"
             + (" — vẫn nghi ngờ" if best[0] else ""))
+
+
+def min_expected_frames(phonemes: str) -> int:
+    """Conservative early-EOS floor, shared by single and batched Turbo."""
+    return max(3, math.ceil(.25 * len(_FRAME_MARKUP_RE.sub("", phonemes or ""))))
+
+
+def short_chunk_needs_guard(phonemes: str) -> bool:
+    return is_cue_only(phonemes) or 0 < syllable_count(phonemes) <= SYLLABLE_CAP_MAX_SYL
+
+
+class AudioGenerationError(RuntimeError):
+    """No usable waveform remained after the bounded retry budget."""
+
+
+@dataclass(frozen=True)
+class AudioCandidate:
+    valid: bool
+    reason: str
+    suspect: bool
+    syllables: int
+    bursts: int
+    n_frames: int
+
+
+def audio_candidate(wav, sr: int, phonemes: str, cap_frames: int,
+                    n_frames: Optional[int] = None, *, check_babble: bool = True) -> AudioCandidate:
+    """Validate first, then score babble. Silence can never win a retry."""
+    wav = np.asarray(wav, dtype=np.float32).reshape(-1)
+    n_frames = round(wav.size * 12.5 / sr) if n_frames is None else int(n_frames)
+    floor = min_expected_frames(phonemes)
+    reason = ""
+    if not wav.size:
+        reason = "empty waveform"
+    elif not np.isfinite(wav).all():
+        reason = "non-finite waveform"
+    elif n_frames < floor or wav.size < int(floor * sr / 12.5):
+        reason = f"too short ({n_frames} frames; floor {floor})"
+    else:
+        hop = max(1, int(sr * .01))
+        n = wav.size // hop
+        rms = np.sqrt(np.mean(wav[:n * hop].reshape(n, hop).astype(np.float64) ** 2, axis=1))
+        if np.count_nonzero(rms > 10 ** (-50 / 20)) < 3:
+            reason = "silent waveform (less than 30 ms active)"
+    if reason:
+        return AudioCandidate(False, reason, True, syllable_count(phonemes), 0, n_frames)
+    bad, syl, bursts, _ = babble_suspect(wav, sr, phonemes, cap_frames, n_frames)
+    return AudioCandidate(True, "", bool(bad and check_babble), syl, bursts, n_frames)
+
+
+def prefer_audio_candidate(new: AudioCandidate, old: AudioCandidate) -> bool:
+    if new.valid != old.valid:
+        return new.valid
+    if not new.valid:
+        return new.n_frames > old.n_frames
+    return babble_prefer(
+        (new.suspect, new.syllables, new.bursts, new.n_frames),
+        (old.suspect, old.syllables, old.bursts, old.n_frames))
+
+
+def require_valid_audio(candidate: AudioCandidate) -> None:
+    if not candidate.valid:
+        raise AudioGenerationError(f"No valid audio after retries: {candidate.reason}")
+
+
+def generate_with_retry(generate, decode, phonemes: str, sr: int, cap_frames: int,
+                        retries: int, *, check_babble: bool = True, frame_count=len) -> np.ndarray:
+    """Bounded selection used by both Turbo engines and buffered short streams.
+
+    A usable but still babble-suspect candidate is a documented best-effort
+    fallback. Empty, silent, non-finite and below-floor candidates are errors,
+    including when retries=0 or the upper frame cap is disabled.
+    """
+    best = best_wav = None
+    for attempt in range(max(0, int(retries)) + 1):
+        payload = generate()
+        wav = decode(payload) if len(payload) else np.zeros(0, dtype=np.float32)
+        candidate = audio_candidate(wav, sr, phonemes, cap_frames, frame_count(payload),
+                                    check_babble=check_babble)
+        if best is None or prefer_audio_candidate(candidate, best):
+            best, best_wav = candidate, wav
+        if best.valid and not best.suspect:
+            break
+    require_valid_audio(best)
+    if best.suspect:
+        import logging
+        logging.getLogger("Vieneu.AudioGuard").warning(
+            "Audio guard retained a usable but suspect candidate after %d retries (%d frames)",
+            attempt, best.n_frames)
+    return best_wav

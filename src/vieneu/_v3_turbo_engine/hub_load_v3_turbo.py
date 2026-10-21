@@ -8,12 +8,9 @@ from .configuration_v3_turbo import VieNeuV3TurboConfig
 from .modeling_v3_turbo import VieNeuV3TurboForTTS
 
 def _apply_dtype(model: VieNeuV3TurboForTTS, device: torch.device, dtype: torch.dtype) -> VieNeuV3TurboForTTS:
-    model = model.to(device=device)
-    if dtype == torch.float32:
-        return model.float()
-    if dtype == torch.bfloat16 and device.type == 'cuda':
-        return model.to(dtype=torch.bfloat16)
-    return model
+    if dtype not in (torch.float32, torch.bfloat16, torch.float16):
+        raise ValueError(f"Unsupported model dtype: {dtype}")
+    return model.to(device=device, dtype=dtype)
 
 def load_v3_turbo_checkpoint(path_or_repo: str, *, token: Optional[Union[str, bool]]=None, device: Optional[torch.device]=None, dtype: Optional[torch.dtype]=None, subfolder: Optional[str]=None) -> VieNeuV3TurboForTTS:
     if device is None:

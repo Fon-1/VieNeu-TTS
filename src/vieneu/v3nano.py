@@ -41,6 +41,7 @@ from vieneu_utils.phonemize_text import (
 )
 from vieneu_utils.core_utils import (
     join_audio_chunks, gaps_to_silence, pause_pad_samples, trim_and_fade as _trim_and_fade,
+    reject_unknown_kwargs,
 )
 
 logger = logging.getLogger("Vieneu.V3Nano")
@@ -141,16 +142,20 @@ class OnnxV3NanoEngine:
         return hf_hub_download(repo or self.repo, fn, repo_type="model", token=self.hf_token)
 
     def _ensure_clone_sessions(self) -> None:
-        if self.s_codec_enc is not None:
-            return
-        import onnxruntime as ort
-        from ._v3_turbo_engine.speaker import OnnxSpeakerEncoder
-        if self.lat_mean is None or self.lat_std is None:
-            raise RuntimeError("Nano bundle lacks latent_mean/latent_std in constants.npz — cannot enroll references.")
-        self.speaker_encoder = OnnxSpeakerEncoder(self._clone_file("speaker_encoder.onnx"),
-                                                  max_seconds=_MAX_REF_SECONDS)
-        self.s_codec_enc = ort.InferenceSession(self._clone_file("codec_encoder.onnx"), self._so, providers=self._prov)
-        self.s_ref = ort.InferenceSession(self._clone_file("reference_encoder.onnx"), self._so, providers=self._prov)
+        with self._lock:
+            if all(s is not None for s in (self.speaker_encoder, self.s_codec_enc, self.s_ref)):
+                return
+            import onnxruntime as ort
+            from ._v3_turbo_engine.speaker import OnnxSpeakerEncoder
+            if self.lat_mean is None or self.lat_std is None:
+                raise RuntimeError("Nano bundle lacks latent_mean/latent_std in constants.npz — cannot enroll references.")
+            # Publish the set atomically. A failed download/session construction
+            # must not make subsequent calls believe enrollment is initialized.
+            speaker = OnnxSpeakerEncoder(self._clone_file("speaker_encoder.onnx"),
+                                         max_seconds=_MAX_REF_SECONDS)
+            codec = ort.InferenceSession(self._clone_file("codec_encoder.onnx"), self._so, providers=self._prov)
+            reference = ort.InferenceSession(self._clone_file("reference_encoder.onnx"), self._so, providers=self._prov)
+            self.speaker_encoder, self.s_codec_enc, self.s_ref = speaker, codec, reference
 
     def _get_denoiser(self):
         """resemble-enhance denoiser (ONNX, torch-free); None if unavailable."""
@@ -245,12 +250,23 @@ class OnnxV3NanoEngine:
     # ── synthesis ─────────────────────────────────────────────────────────────
     def infer(self, phonemes: str, speaker_emb: np.ndarray, ref_codes: np.ndarray, *,
               steps: int = 16, cfg: float = 3.0, sway: float = 0.0, speed: float = 1.0,
-              seed: Optional[int] = None, **_ignored: Any) -> np.ndarray:
+              seed: Optional[int] = None, use_ref_codes: bool = True,
+              temperature: Optional[float] = None, max_new_frames: Optional[int] = None) -> np.ndarray:
         """One chunk of phonemes -> float32 waveform @ 24 kHz.
 
         ``ref_codes`` is the voice's ``[50, 256]`` style-token array (name kept for
         parity with the Turbo engine so the web UI can call both the same way).
+        Legacy UI defaults ``temperature=0.8, max_new_frames=300`` are accepted
+        with a deprecation warning only. Other values are rejected, not ignored.
         """
+        if not use_ref_codes:
+            raise ValueError("Nano requires reference style tokens (use_ref_codes=True)")
+        if temperature not in (None, .8) or max_new_frames not in (None, 300):
+            raise ValueError("Turbo sampling settings are unsupported by Nano; use steps, cfg and speed")
+        if temperature is not None or max_new_frames is not None:
+            import warnings
+            warnings.warn("Nano: remove legacy Turbo temperature/max_new_frames defaults; "
+                          "use steps, cfg and speed", DeprecationWarning, stacklevel=2)
         with self._lock:
             spk = np.asarray(speaker_emb, dtype=np.float32).reshape(1, -1)
             style = np.asarray(ref_codes, dtype=np.float32)
@@ -296,6 +312,7 @@ class V3NanoVieNeuTTS(BaseVieneuTTS):
         hf_token: Optional[str] = None,
         **kwargs: Any,
     ):
+        reject_unknown_kwargs(kwargs)
         super().__init__()
         self.sample_rate = OnnxV3NanoEngine.SAMPLE_RATE
         logger.info(f"⏳ Loading VieNeu-TTS v3 Nano (ONNX/CPU) from: {onnx_dir or backbone_repo} ...")
@@ -446,6 +463,7 @@ class V3NanoVieNeuTTS(BaseVieneuTTS):
         **kwargs: Any,
     ) -> np.ndarray:
         """Synthesize ``text`` into one 24 kHz waveform with a preset ``voice``."""
+        reject_unknown_kwargs(kwargs)
         spk, st = self._resolve_voice(voice, ref_audio, denoise)
         chunks, gaps = normalize_to_chunks_v3_with_gaps(text, max_chars=max_chars)
         if not chunks:
@@ -468,10 +486,12 @@ class V3NanoVieNeuTTS(BaseVieneuTTS):
         speed: float = 1.0,
         max_chars: int = 140,
         apply_watermark: bool = True,
+        seed: Optional[int] = None,
         **kwargs: Any,
     ) -> Generator[np.ndarray, None, None]:
         """Chunk-level streaming: yields each finished chunk (no frame-level streaming —
         the flow model generates a whole chunk at once)."""
+        reject_unknown_kwargs(kwargs)
         spk, st = self._resolve_voice(voice, ref_audio, denoise)
         chunks, gaps = normalize_to_chunks_v3_with_gaps(text, max_chars=max_chars)
         pauses = gaps_to_silence(gaps)
@@ -479,7 +499,8 @@ class V3NanoVieNeuTTS(BaseVieneuTTS):
         for ci, chunk in enumerate(chunks):
             ph = phonemize_text_with_emotions(chunk)
             wav = self.engine.infer(ph, spk, st, steps=steps or self.default_steps,
-                                    cfg=self.default_cfg if cfg is None else cfg, sway=sway, speed=speed)
+                                    cfg=self.default_cfg if cfg is None else cfg, sway=sway, speed=speed,
+                                    seed=None if seed is None else int(seed) + ci)
             if not wav.size:
                 continue
             if prev is not None:
@@ -500,6 +521,8 @@ class V3NanoVieNeuTTS(BaseVieneuTTS):
     ) -> List[np.ndarray]:
         """Sequential on CPU (one waveform per text, same order). A ``ref_audio`` is
         enrolled once and reused for every text."""
+        supported = {"style", "denoise", "steps", "cfg", "sway", "speed", "seed", "max_chars"}
+        reject_unknown_kwargs({k: v for k, v in kwargs.items() if k not in supported})
         if ref_audio is not None:
             spk, st = self.encode_reference(ref_audio, denoise=kwargs.pop("denoise", True))
             voice, ref_audio = {"speaker_emb": spk, "style": st}, None

@@ -149,11 +149,13 @@ def sample_gpu_rows(logits: torch.Tensor, temperature: torch.Tensor, top_k: torc
     s_logits, s_idx = torch.sort(scaled, descending=True, dim=-1)
     kth = s_logits.gather(1, (top_k - 1).clamp(0, V - 1))
     kth = torch.where(top_k > 0, kth, torch.full_like(kth, float("-inf")))
+    # Nucleus probabilities are normalized AFTER top-k, just like sample_gpu.
+    s_logits = s_logits.masked_fill(s_logits < kth, float("-inf"))
     probs = F.softmax(s_logits, dim=-1)
     drop = probs.cumsum(dim=-1) > top_p
     drop[..., 1:] = drop[..., :-1].clone()
     drop[..., 0] = False
-    drop |= s_logits < kth
+    drop &= (top_p > 0) & (top_p < 1)
     s_logits = s_logits.masked_fill(drop, float("-inf"))
     kept = torch.full_like(scaled, float("-inf")).scatter_(-1, s_idx, s_logits)
     sampled = torch.multinomial(F.softmax(kept, dim=-1), num_samples=1).squeeze(-1)

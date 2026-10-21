@@ -33,20 +33,15 @@ logger = logging.getLogger("Vieneu.V3TurboServe")
 # (đo thực nghiệm 0.41–1.0); dưới 0.25 gần như chắc chắn là EOS sớm / cụt giữa
 # chừng → sinh lại row đó. Độ dài phoneme được tính SAU khi loại các tag markup
 # (<en>…</en>, <|emotion_k|>) vì chúng chiếm ký tự nhưng không tốn frame audio.
-MIN_FRAMES_PER_PHONE = 0.25
-_MARKUP_RE = re.compile(r"<\|emotion_\d+\|>|</?en>")
-
-
-def _min_expected_frames(phonemes: str) -> int:
-    eff_len = len(_MARKUP_RE.sub("", phonemes or ""))
-    return max(3, math.ceil(MIN_FRAMES_PER_PHONE * eff_len))
-
-
 # Chặn-trên đối xứng: trần frame theo độ dài phoneme (24 + 2.0/ký tự, đo trên
 # dataset finetune — xem vieneu_utils.core_utils.max_expected_frames). Row ngắn
 # bắn trượt stop token thì bị cắt tại trần của CHÍNH row đó thay vì chạy hết
 # max_new_frames của cả batch.
-from vieneu_utils.core_utils import max_expected_frames, BABBLE_MAX_RETRIES, babble_suspect, babble_prefer, check_sampling
+from vieneu_utils.core_utils import (
+    max_expected_frames, min_expected_frames as _min_expected_frames,
+    BABBLE_MAX_RETRIES, check_sampling, audio_candidate,
+    prefer_audio_candidate, require_valid_audio,
+)
 
 
 def _env_int(name: str, default: int) -> int:
@@ -128,10 +123,10 @@ class V3TurboBatchEngine:
         (default 1.2, matching the single-path engine) down-weights codes already
         produced per row/codebook to avoid repetition artifacts.
 
-        Rows that come back suspiciously short (fewer than ``MIN_FRAMES_PER_PHONE``
-        frames per phoneme char — an early-EOS "silent chunk") are regenerated as a
-        smaller batch, up to ``max_retries`` times, keeping the longest attempt.
-        Set ``max_retries=0`` to disable the guard.
+        Invalid or babble-suspect rows are regenerated in smaller batches. All
+        candidates use the same validator/ranker as single-sequence inference.
+        ``max_retries=0`` disables invalid-audio retries, not validation: no
+        usable candidate raises AudioGenerationError instead of returning silence.
 
         ``frame_cap=True`` (default) additionally caps each row at its own
         ``max_expected_frames(phonemes)`` — the upper-bound twin of the guard
@@ -165,55 +160,36 @@ class V3TurboBatchEngine:
                 if frame_cap else None)
         codes = self._generate_codes_batch(reqs, frame_caps=caps, **sampling)
 
-        # Guard: re-run rows whose output is too short for their text.
-        floors = [_min_expected_frames(r["phonemes"]) for r in reqs]
-        for _ in range(max(0, max_retries)):
-            bad = [i for i in range(len(reqs)) if len(codes[i]) < floors[i]]
-            if not bad:
-                break
-            logger.warning(
-                f"⚠️ v3 Turbo batch: {len(bad)} chunk ngắn bất thường "
-                f"(rows {bad}) — đang sinh lại...")
-            retry = self._generate_codes_batch(
-                [reqs[i] for i in bad],
-                frame_caps=[caps[i] for i in bad] if caps is not None else None,
-                **sampling)
-            for j, i in enumerate(bad):
-                if len(retry[j]) > len(codes[i]):
-                    codes[i] = retry[j]
-        else:
-            still_bad = [i for i in range(len(reqs)) if len(codes[i]) < floors[i]]
-            if still_bad and max_retries > 0:
-                logger.warning(
-                    f"⚠️ v3 Turbo batch: rows {still_bad} vẫn ngắn hơn ngưỡng sau "
-                    f"{max_retries} lần thử — giữ bản dài nhất.")
-
         def _decode(c) -> np.ndarray:
             return self.tts._decode_codes(c.cpu()) if len(c) else np.zeros(0, dtype=np.float32)
 
         wavs: List[np.ndarray] = [_decode(c) for c in codes]
+        sr = int(getattr(self.tts, "sample_rate", 48_000))
 
-        # Babble guard (đối xứng với guard "chunk câm" ở trên): row rất ngắn mà
-        # "nói thêm" sau stop token trượt -> sinh lại row đó. Đây là tầng engine
-        # nên mọi lối vào (SDK, Gradio, server) đều được che. Xem core_utils.babble_suspect.
-        retries = int(getattr(self, "babble_retries", BABBLE_MAX_RETRIES))
-        if retries > 0 and caps is not None:
-            sr = int(getattr(self.tts, "sample_rate", 48_000))
-            state = [babble_suspect(wavs[i], sr, reqs[i]["phonemes"], caps[i], len(codes[i]))
-                     for i in range(len(reqs))]
-            for attempt in range(retries):
-                bad = [i for i in range(len(reqs)) if state[i][0]]
-                if not bad:
-                    break
-                logger.info(f"🔁 v3 Turbo batch: {len(bad)} chunk ngắn nghi 'nói thêm' (rows {bad}) "
-                            f"— đang sinh lại ({attempt + 1}/{retries})...")
-                retry = self._generate_codes_batch(
-                    [reqs[i] for i in bad], frame_caps=[caps[i] for i in bad], **sampling)
-                for j, i in enumerate(bad):
-                    w2 = _decode(retry[j])
-                    cand = babble_suspect(w2, sr, reqs[i]["phonemes"], caps[i], len(retry[j]))
-                    if babble_prefer(cand, state[i]):
-                        codes[i], wavs[i], state[i] = retry[j], w2, cand
+        def evaluate(i, wav, code):
+            cap = caps[i] if caps is not None else max_new_frames
+            return audio_candidate(wav, sr, reqs[i]["phonemes"], cap, len(code),
+                                   check_babble=frame_cap)
+
+        state = [evaluate(i, wavs[i], codes[i]) for i in range(len(reqs))]
+        babble_retries = max(0, int(getattr(self, "babble_retries", BABBLE_MAX_RETRIES)))
+        invalid_retries = max(0, int(max_retries))
+        for attempt in range(max(invalid_retries, babble_retries)):
+            bad = [i for i, quality in enumerate(state)
+                   if (not quality.valid and attempt < invalid_retries)
+                   or (quality.valid and quality.suspect and attempt < babble_retries)]
+            if not bad:
+                break
+            retry = self._generate_codes_batch(
+                [reqs[i] for i in bad],
+                frame_caps=[caps[i] for i in bad] if caps is not None else None, **sampling)
+            for j, i in enumerate(bad):
+                w2 = _decode(retry[j])
+                candidate = evaluate(i, w2, retry[j])
+                if prefer_audio_candidate(candidate, state[i]):
+                    codes[i], wavs[i], state[i] = retry[j], w2, candidate
+        for quality in state:
+            require_valid_audio(quality)
         return wavs
 
     @torch.no_grad()

@@ -54,31 +54,11 @@ def _emotion_tag_token(tag: str) -> Optional[str]:
     return f"<|emotion_{k}|>" if k is not None else None
 
 # ---------------------------------------------------------------------------
-# Always-punc_norm normalizer wrapper
-# ---------------------------------------------------------------------------
-# VieNeu-TTS LUÔN bật punc_norm (sea-g2p >= 0.7.6): câu ngắn (<5 từ) ép dấu cuối
-# về ".", câu dài thiếu dấu kết thúc thì thêm ".". Dùng wrapper này thay cho
-# sea_g2p.Normalizer ở mọi nơi để không phải truyền punc_norm=True rải rác và để
-# bảo đảm hành vi "luôn luôn" kể cả ở các call-site tương lai.
-class PuncNormalizer:
-    """``sea_g2p.Normalizer`` với punc_norm mặc định True."""
-
-    def __init__(self, lang: str = "vi") -> None:
-        self._n = Normalizer(lang=lang)
-
-    def normalize(self, text, punc_norm: bool = True):
-        return self._n.normalize(text, punc_norm=punc_norm)
-
-    def normalize_batch(self, texts, punc_norm: bool = True):
-        return self._n.normalize_batch(texts, punc_norm=punc_norm)
-
-
-# ---------------------------------------------------------------------------
 # Shared singletons (instantiation is lazy-safe and thread-safe via GIL)
 # ---------------------------------------------------------------------------
 _pipeline: SEAPipeline = None
 _g2p: G2P = None
-_normalizer: PuncNormalizer = None
+_normalizer: Normalizer = None
 
 def _get_pipeline() -> SEAPipeline:
     global _pipeline
@@ -92,10 +72,10 @@ def _get_g2p() -> G2P:
         _g2p = G2P(lang="vi")
     return _g2p
 
-def _get_normalizer() -> PuncNormalizer:
+def _get_normalizer() -> Normalizer:
     global _normalizer
     if _normalizer is None:
-        _normalizer = PuncNormalizer()
+        _normalizer = Normalizer(lang="vi")
     return _normalizer
 
 # ---------------------------------------------------------------------------
@@ -113,10 +93,10 @@ def phonemize_text(text: str) -> str:
     return _phonemize_cached(text)
 
 
-# Chốt dấu câu cuối cho MỘT chunk = đúng quy tắc punc_norm của sea-g2p (single
-# source of truth, không tự viết lại): câu < 5 từ ép về một ".", câu dài thêm
-# "." nếu chưa kết thúc bằng , . ! ?. Áp dụng đồng nhất cho chunk text & phoneme
-# (kể cả chunk kết thúc bằng emotion token "<|emotion_k|>" -> "<|emotion_k|>.").
+def _v3_punc_norm(text: str) -> str:
+    """Keep explicit prosody; use SEA only to finish an unpunctuated chunk."""
+    text = text.strip()
+    return text if not text or text[-1] in ".,!?;:…" else punc_norm(text)
 
 
 def phonemize_text_with_emotions(text: str) -> str:
@@ -130,7 +110,7 @@ def phonemize_text_with_emotions(text: str) -> str:
     space before the token, with following punctuation attached.
     """
     if "[" not in text and "<|emotion_" not in text:
-        return _phonemize_cached(text)  # fast path: no cues → plain cached phonemize
+        return _v3_punc_norm(_phonemize_cached(text, punc_norm=False))
     out = ""
     for i, part in enumerate(_EMOTION_SPLIT_RE.split(text)):
         token = _emotion_tag_token(part) if i % 2 == 1 else None
@@ -150,7 +130,7 @@ def phonemize_text_with_emotions(text: str) -> str:
         else:
             out += " " + ph
     # Chốt dấu cuối ở mức cả chunk (fragment bên trong đã punc_norm=False).
-    return punc_norm(out)
+    return _v3_punc_norm(out)
 
 
 def phonemize_batch(
@@ -182,7 +162,7 @@ def phonemize_batch(
     else:
         # Full pipeline: normalize (punc_norm) then G2P (punc_norm)
         normalizer = _get_normalizer()
-        normalized = [normalizer.normalize(t) for t in texts]
+        normalized = [normalizer.normalize(t, punc_norm=True) for t in texts]
         return g2p.phonemize_batch(normalized, punc_norm=True, phoneme_dict=phoneme_dict)
 
 
@@ -261,41 +241,11 @@ def _normalized_sentences_by_para(
     return out
 
 
-def normalize_to_chunks(
-    text: str,
-    max_chars: int = 256,
-    skip_normalize: bool = False,
-) -> list[str]:
-    """Split text thành chunks <= max_chars, cắt ở ranh giới CÂU.
-
-    Tách câu trên text THÔ (nhận biết ngoặc/trích dẫn) -> normalize từng câu ->
-    đóng gói theo độ dài ĐÃ chuẩn hoá -> chốt dấu câu cuối mỗi chunk. Xem
-    :func:`_normalized_sentences_by_para` để biết vì sao thứ tự phải là vậy.
-
-    Normalize theo từng câu cũng giữ input cho bộ regex backtracking của
-    normalizer ở mức an toàn với văn bản cỡ DOCX.
-    """
-    from vieneu_utils.core_utils import pack_sentences_into_chunks
-
-    if not text:
-        return []
-
-    chunks: list[str] = []
-    for sentences in _normalized_sentences_by_para(text, skip_normalize=skip_normalize):
-        chunks.extend(pack_sentences_into_chunks(sentences, max_chars=max_chars))
-    return [punc_norm(c) for c in chunks]
-
-
 def normalize_to_chunks_v3(
     text: str, max_chars: int = 256, min_chunk_chars: int = 20
 ) -> list[str]:
-    """Chia chunk cho đường v3 GIỐNG HỆT v2-gpu: cắt theo độ dài TEXT ĐÃ normalize.
-
-    Đường v3 trước đây cắt ở tầng PHONEME (``chunk_phonemes``), mà phoneme dài hơn
-    text ~1.2-1.4x nên cùng ``max_chars`` lại cắt vụn hơn v2-gpu. Hàm này cắt theo
-    text-length như ``normalize_to_chunks`` (v2-gpu) để số chunk khớp nhau, ĐỒNG
-    THỜI giữ inline emotion cue (``[cười]``/``<|emotion_k|>`` -> ``<|emotion_k|>``)
-    mà ``normalize_to_chunks`` thường sẽ nuốt mất (dấu ``[...]`` bị xoá khi normalize).
+    """Chia chunk v3 theo độ dài TEXT ĐÃ normalize, giữ inline emotion cue
+    (``[cười]``/``<|emotion_k|>`` -> ``<|emotion_k|>``).
 
     Chunk ngắn hơn ``min_chunk_chars`` được gộp vào chunk kề (xem
     :func:`_merge_short_chunks`) — chunk 1-2 từ đứng riêng làm model AR dễ ảo giác.
@@ -362,9 +312,8 @@ def normalize_to_chunks_v3_with_gaps(
     Dùng với :func:`vieneu_utils.core_utils.gaps_to_silence` +
     ``join_audio_chunks(..., silence_ps=...)``.
 
-    Ranh giới ``sentence``/``minor`` được phân loại LẠI trên chunk ĐÃ ``punc_norm``
-    (punc_norm có thể ép dấu cuối cho câu ngắn) để khớp intonation audio thật;
-    ``para`` (ngắt đoạn) giữ nguyên — kể cả trên đường có emotion cue.
+    Phân loại ranh giới TRƯỚC khi thêm dấu cuối cho chunk cắt cưỡng bức.
+    Dấu hỏi/cảm thán có sẵn và ranh giới ``para`` được giữ nguyên.
     """
     from vieneu_utils.core_utils import pack_sentences_into_chunks, _classify_gap
 
@@ -381,66 +330,14 @@ def normalize_to_chunks_v3_with_gaps(
         if chunks:                   # ranh giới với đoạn TRƯỚC đó là ngắt đoạn
             gaps.append("para")
         for j, ch in enumerate(para_chunks):
-            if j > 0:                # ranh giới trong CÙNG đoạn: phân loại lại sau
-                gaps.append("sentence")
+            if j > 0:
+                gaps.append(_classify_gap(para_chunks[j - 1]))
             chunks.append(ch)
 
-    chunks = [punc_norm(c) for c in chunks]
-    gaps = [g if g == "para" else _classify_gap(chunks[i]) for i, g in enumerate(gaps)]
+    chunks = [_v3_punc_norm(c) for c in chunks]
     # Gộp SAU punc_norm: từng mảnh đã chốt dấu câu cuối nên text gộp giữ nguyên
     # ngữ điệu ("Chương một. Nội dung..."); gap của các ranh giới còn lại không đổi.
     return _merge_short_chunks(chunks, gaps, min_chunk_chars)
-
-
-def phonemize_to_chunks(
-    text: str,
-    max_chars: int = 256,
-    min_chunk_size: int = 10,
-    source_max_chars: Optional[int] = None,
-    skip_normalize: bool = False,
-    phoneme_dict: dict = None,
-):
-    """
-    Convert long raw text into bounded phoneme chunks.
-
-    Thứ tự (chia chunk SAU normalize): normalize theo từng ĐOẠN (punc_norm=True)
-    -> phonemize -> split ở tầng PHONEME (``split_into_chunks_v2``). Vì chunk
-    được cắt sau khi đã normalize + phonemize nên độ dài chunk phản ánh đúng
-    chuỗi phoneme thật và luôn <= ``max_chars`` (không bị phình như khi cắt trước
-    norm). Mỗi chunk luôn có dấu câu kết thúc hợp lệ.
-
-    Normalize theo đoạn (tách newline) giữ input cho bộ regex backtracking ở mức
-    an toàn với văn bản cỡ lớn. ``source_max_chars`` được giữ cho tương thích chữ
-    ký nhưng không còn dùng (việc cắt theo độ dài giờ làm ở tầng phoneme).
-    """
-    from vieneu_utils.core_utils import split_into_chunks_v2
-
-    if not text:
-        return []
-
-    if skip_normalize:
-        normalized_units = [text]
-    else:
-        normalizer = _get_normalizer()
-        paragraphs = [p for p in RE_NEWLINE_SPLIT.split(text) if p.strip()] or [text]
-        normalized_units = normalizer.normalize_batch(paragraphs, punc_norm=True)
-
-    phonemes = phonemize_batch(
-        normalized_units,
-        skip_normalize=True,
-        phoneme_dict=phoneme_dict,
-    )
-
-    phone_chunks = []
-    for chunk_phonemes in phonemes:
-        phone_chunks.extend(
-            split_into_chunks_v2(
-                chunk_phonemes,
-                max_chunk_size=max_chars,
-                min_chunk_size=min_chunk_size,
-            )
-        )
-    return phone_chunks
 
 
 # ---------------------------------------------------------------------------

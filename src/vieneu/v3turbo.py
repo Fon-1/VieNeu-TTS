@@ -29,9 +29,13 @@ from vieneu_utils.core_utils import (
     join_audio_chunks,
     gaps_to_silence,
     max_expected_frames,
-    pause_pad_samples,
     BABBLE_MAX_RETRIES,
     strip_encoder_pad_frame,
+    reject_unknown_kwargs,
+    StreamingSilence,
+    edge_silence,
+    short_chunk_needs_guard,
+    generate_with_retry,
 )
 
 
@@ -43,7 +47,8 @@ def _cap_frames(sampling: dict, cap: int) -> dict:
     ảnh hưởng vì cap luôn vượt ``max_new_frames`` mặc định.
     """
     out = dict(sampling)
-    out["max_new_frames"] = min(out.get("max_new_frames", 300), cap)
+    if out.get("frame_cap", True):
+        out["max_new_frames"] = min(out.get("max_new_frames", 300), cap)
     return out
 
 logger = logging.getLogger("Vieneu.V3Turbo")
@@ -149,6 +154,7 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         babble_retries: int = BABBLE_MAX_RETRIES,   # chunk <= 3 tiếng mà "nói thêm" (nhiều cụm âm hơn số tiếng) thì sinh lại tối đa N lần; 0 = tắt
         **kwargs: Any,
     ):
+        reject_unknown_kwargs(kwargs)
         super().__init__()
         self.sample_rate = 48_000
         self.babble_retries = max(0, int(babble_retries))
@@ -604,14 +610,19 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         crossfade_p: float = 0.0,
         apply_watermark: bool = True,
         batch_size: Optional[int] = None,   # GPU: trần chunk/forward (None → self.max_batch_size; 1 → tắt batch)
+        frame_cap: bool = True,
         **kwargs: Any,
     ) -> np.ndarray:
         """Synthesize ``text`` into one 48 kHz waveform.
 
         ``style`` is deprecated and ignored (kept only so older code keeps running):
         the reading style comes from the reference voice, so output is always the
-        natural style.
+        natural style. Pauses follow text boundaries; non-default legacy
+        ``silence_p``/``crossfade_p`` values are rejected rather than ignored.
         """
+        reject_unknown_kwargs(kwargs)
+        if silence_p != .15 or crossfade_p != 0:
+            raise ValueError("Turbo uses boundary-driven pauses; silence_p/crossfade_p overrides are unsupported")
         speaker_emb, ref_codes = self._resolve_ref(voice, ref_audio, denoise, use_ref_codes)
 
         chunks, gaps = normalize_to_chunks_v3_with_gaps(text, max_chars=max_chars)
@@ -622,7 +633,7 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         sampling = dict(
             temperature=temperature, top_k=top_k, top_p=top_p,
             max_new_frames=max_new_frames, repetition_penalty=repetition_penalty,
-            repetition_window=repetition_window,
+            repetition_window=repetition_window, frame_cap=frame_cap,
         )
         # GPU gộp các chunk vào cùng forward; CPU/1-chunk chạy tuần tự (xem _infer_chunks).
         all_wavs = self._infer_chunks(
@@ -651,6 +662,8 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         repetition_window: int = DEFAULT_REP_WINDOW,
         max_chars: int = 256,
         apply_watermark: bool = True,
+        frame_cap: bool = True,
+        chunk_frames: Optional[int] = None,
         **kwargs: Any,
     ) -> Generator[np.ndarray, None, None]:
         """Synthesize ``text`` and yield 48 kHz float32 audio as it is generated.
@@ -662,37 +675,50 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         streams on an RTX 3060. On CPU/ONNX the engine's own frame-level
         streaming runs, one call at a time.
         """
+        reject_unknown_kwargs(kwargs)
         speaker_emb, ref_codes = self._resolve_ref(voice, ref_audio, denoise, use_ref_codes)
         chunks, gaps = normalize_to_chunks_v3_with_gaps(text, max_chars=max_chars)
         pauses = gaps_to_silence(gaps)
         sampling = dict(
             temperature=temperature, top_k=top_k, top_p=top_p,
             repetition_penalty=repetition_penalty, repetition_window=repetition_window,
+            frame_cap=frame_cap,
         )
-        sched = self._get_stream_scheduler()
+        # A shared scheduler has a fixed codec cadence/history window. Honor
+        # custom per-request settings on the native engine instead of ignoring them.
+        sched = (self._get_stream_scheduler()
+                 if chunk_frames is None and repetition_window == DEFAULT_REP_WINDOW else None)
         if sched is not None:
             per_chunk = self._stream_chunks_gpu(sched, chunks, speaker_emb, ref_codes,
                                                 use_ref_codes, max_new_frames, sampling)
         else:
+            sampling["chunk_frames"] = 25 if chunk_frames is None else chunk_frames
             per_chunk = self._stream_chunks_engine(chunks, speaker_emb, ref_codes,
                                                    use_ref_codes, max_new_frames, sampling)
         sr = self.sample_rate
-        last_out: Optional[np.ndarray] = None   # mẩu audio cuối đã phát của chunk trước
-        for ci, subs in enumerate(per_chunk):
-            first = True
-            for sub in subs:
-                if sub is None or len(sub) == 0:
-                    continue
-                if first and last_out is not None:
-                    # Khoảng nghỉ giữa hai text chunk = TỔNG theo loại ranh giới, cùng
-                    # bảng với join_audio_chunks. Audio chunk trước đã phát đi nên không
-                    # trim được, chỉ bù zeros cho đủ (đuôi model tự phát dài hơn thì giữ).
-                    pad = pause_pad_samples(last_out, sub, sr, pauses[ci - 1])
-                    if pad > 0:
-                        yield np.zeros(pad, dtype=np.float32)
-                first = False
-                last_out = sub
-                yield self._apply_watermark(sub) if apply_watermark else sub
+        last_tail: Optional[int] = None
+        subs = None
+        try:
+            for ci, subs in enumerate(per_chunk):
+                first = True
+                silence = StreamingSilence(sr)
+                for sub in subs:
+                    if sub is None or len(sub) == 0:
+                        continue
+                    if first and last_tail is not None:
+                        lead, _ = edge_silence(sub, sr)
+                        pad = max(0, int(pauses[ci - 1] * sr) - last_tail - lead)
+                        if pad:
+                            yield np.zeros(pad, dtype=np.float32)
+                    first = False
+                    silence.update(sub)
+                    last_tail = silence.tail
+                    yield self._apply_watermark(sub) if apply_watermark else sub
+        finally:
+            for iterator in (subs, per_chunk):
+                close = getattr(iterator, "close", None)
+                if close is not None:
+                    close()
 
     def _stream_chunks_engine(self, chunks, speaker_emb, ref_codes, use_ref_codes,
                               max_new_frames, sampling):
@@ -704,9 +730,13 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
             gen_kwargs = dict(
                 phonemes=ph, speaker_emb=speaker_emb, ref_codes=ref_codes,
                 use_ref_codes=use_ref_codes,
-                max_new_frames=min(max_new_frames, max_expected_frames(ph)), **sampling,
+                **_cap_frames(dict(sampling, max_new_frames=max_new_frames), max_expected_frames(ph)),
             )
-            yield stream_fn(**gen_kwargs) if stream_fn is not None else (self.engine.infer(**gen_kwargs),)
+            if stream_fn is not None:
+                yield stream_fn(**gen_kwargs)
+            else:
+                gen_kwargs.pop("chunk_frames", None)
+                yield (self.engine.infer(**gen_kwargs),)
 
     def _stream_chunks_gpu(self, sched, chunks, speaker_emb, ref_codes, use_ref_codes,
                            max_new_frames, sampling):
@@ -717,12 +747,14 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         one scheduler slot and the join between chunks costs a prefill, not a
         whole chunk's wait. Abandoning the iterator cancels whatever is queued.
         """
+        phs = [phonemize_text_with_emotions(chunk) for chunk in chunks]
+
         def submit(ci):
-            ph = phonemize_text_with_emotions(chunks[ci])
+            ph = phs[ci]
             return sched.submit(
                 phonemes=ph, speaker_emb=speaker_emb, ref_codes=ref_codes,
                 use_ref_codes=use_ref_codes,
-                max_new_frames=min(max_new_frames, max_expected_frames(ph)), **sampling,
+                **_cap_frames(dict(sampling, max_new_frames=max_new_frames), max_expected_frames(ph)),
             )
 
         state = {"next": None}
@@ -730,10 +762,31 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         def audio_of(handle, ci):
             nxt = None
             try:
-                for sub in handle:
-                    if nxt is None and ci + 1 < len(chunks) and handle.gen_done.is_set():
+                if short_chunk_needs_guard(phs[ci]):
+                    first_handle = [handle]
+
+                    def collect():
+                        current = first_handle.pop() if first_handle else submit(ci)
+                        try:
+                            parts = [part for part in current if part is not None and len(part)]
+                            return np.concatenate(parts) if parts else np.zeros(0, np.float32)
+                        finally:
+                            current.close()
+
+                    cap = _cap_frames(dict(sampling, max_new_frames=max_new_frames),
+                                      max_expected_frames(phs[ci]))["max_new_frames"]
+                    wav = generate_with_retry(
+                        collect, lambda wav: wav, phs[ci], self.sample_rate, cap,
+                        self.babble_retries, check_babble=sampling.get("frame_cap", True),
+                        frame_count=lambda wav: round(len(wav) * 12.5 / self.sample_rate))
+                    if ci + 1 < len(chunks):
                         nxt = submit(ci + 1)
-                    yield sub
+                    yield wav
+                else:
+                    for sub in handle:
+                        if nxt is None and ci + 1 < len(chunks) and handle.gen_done.is_set():
+                            nxt = submit(ci + 1)
+                        yield sub
                 if nxt is None and ci + 1 < len(chunks):
                     nxt = submit(ci + 1)
             finally:
@@ -772,6 +825,7 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         max_chars: int = 256,
         apply_watermark: bool = True,
         batch_size: Optional[int] = None,
+        frame_cap: bool = True,
         **kwargs: Any,
     ) -> List[np.ndarray]:
         """Synthesize many texts, returning one waveform each (same order as ``texts``).
@@ -782,6 +836,7 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         On CPU (ONNX) this runs sequentially. Output equals per-text ``infer`` (equivalent,
         not bit-identical to the single path, since sampling runs batched).
         """
+        reject_unknown_kwargs(kwargs)
         if not texts:
             return []
 
@@ -790,7 +845,7 @@ class V3TurboVieNeuTTS(BaseVieneuTTS):
         sampling = dict(
             temperature=temperature, top_k=top_k, top_p=top_p,
             max_new_frames=max_new_frames, repetition_penalty=repetition_penalty,
-            repetition_window=repetition_window,
+            repetition_window=repetition_window, frame_cap=frame_cap,
         )
 
         # Cắt chunk từng text, nhớ chunk thuộc text nào (owner) và gaps để join lại.

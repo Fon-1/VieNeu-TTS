@@ -242,20 +242,19 @@ def _sample_token(logits: torch.Tensor, temperature: float=1.0, top_k: int=0, to
         sel = logits[idx]
         logits = logits.clone()
         logits[idx] = torch.where(sel < 0, sel * repetition_penalty, sel / repetition_penalty)
-    if temperature > 0:
-        logits = logits / temperature
-    # top_k FIRST, then top_p + softmax + multinomial over just the k candidates instead
-    # of the full vocab. Mathematically identical (same support & probabilities to ~1e-7)
-    # but avoids a full-vocab sort/scatter each call — ~1.5x faster sampling, which is
-    # ~1/3 of per-frame CPU time.
-    if top_k > 0:
-        k = min(top_k, logits.size(-1))
-        cand_logits, cand_idx = torch.topk(logits, k)          # (k,)
-    else:
-        cand_logits, cand_idx = torch.sort(logits, descending=True)
+    if temperature <= 0:
+        return logits.argmax(dim=-1)
+    logits = logits / max(temperature, 1e-6)
+    if 0 < top_k < logits.shape[-1]:
+        kth = torch.topk(logits, top_k).values[-1]
+        logits = torch.where(logits < kth, torch.full_like(logits, float("-inf")), logits)
+    cand_logits, cand_idx = torch.sort(logits, descending=True)
     probs = cand_logits.softmax(-1)
-    if top_p < 1.0:
-        keep = (probs.cumsum(-1) - probs) < top_p              # nucleus within candidates
-        probs = probs * keep
+    if 0.0 < top_p < 1.0:
+        drop = probs.cumsum(-1) > top_p
+        drop[1:] = drop[:-1].clone()
+        drop[0] = False
+        probs = probs.masked_fill(drop, 0)
+        probs = probs / probs.sum()
     choice = torch.multinomial(probs, num_samples=1)
     return cand_idx.gather(-1, choice).squeeze(-1)

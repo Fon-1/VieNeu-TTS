@@ -10,7 +10,6 @@ from vieneu_utils.core_utils import (
     pause_pad_samples,
     V3_GAP_SILENCE,
     check_sampling,
-    trust_remote_code_enabled,
 )
 
 # --- Text Utils Tests ---
@@ -410,7 +409,7 @@ def test_strip_encoder_pad_frame_drops_only_a_trailing_455():
     assert strip_encoder_pad_frame(None) is None
 
 
-# --- Guards for the shared GPU path / remote code ---
+# --- Guards for the shared GPU path ---
 
 @pytest.mark.parametrize("bad", [
     dict(temperature=float("nan")), dict(temperature=float("inf")), dict(temperature=-0.1),
@@ -426,10 +425,3 @@ def test_check_sampling_rejects_values_that_poison_the_gpu(bad):
 
 def test_check_sampling_normalizes_types():
     assert check_sampling(0, 25.0, 0.9, 1) == (0.0, 25, 0.9, 1.0)   # temperature 0 = greedy
-
-
-def test_trust_remote_code_is_opt_in(monkeypatch):
-    monkeypatch.delenv("VIENEU_TRUST_REMOTE_CODE", raising=False)
-    assert trust_remote_code_enabled() is False
-    monkeypatch.setenv("VIENEU_TRUST_REMOTE_CODE", "1")
-    assert trust_remote_code_enabled() is True
