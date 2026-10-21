@@ -1,23 +1,18 @@
+_MODES = ("v3turbo", "v3nano")
 
 
 def Vieneu(mode="v3turbo", **kwargs):
-    """
-    Factory function for VieNeu-TTS.
+    """Create a VieNeu-TTS engine.
 
     Args:
-        mode: 'v3turbo' (DEFAULT) — VieNeu-TTS v3 Turbo, 48 kHz. CPU runs torch-free
-              via ONNX Runtime; GPU uses PyTorch. Works with the minimal install.
-              'v3nano' — VieNeu-TTS v3 Nano, 24 kHz, ONNX/CPU only, torch-free. A
-              48M-parameter flow model for WEAK CPUs where v3 Turbo is too slow.
-              Preset voices + voice cloning; English / code-switched text is
-              noticeably weaker than v3 Turbo. Pick it only when Turbo can't keep up.
-              Other modes need extras (``pip install vieneu[gpu]``):
-              'standard' (CPU/GPU-GGUF), 'fast' (GPU-LMDeploy), 'turbo'/'turbo_gpu',
-              'remote' (API), 'xpu' (Intel GPU).
-        **kwargs: Arguments for chosen class
+        mode: 'v3turbo' (default): v3 Turbo, 48 kHz. CPU runs torch-free via ONNX
+              Runtime; CUDA uses PyTorch (``vieneu[cuda]``).
+              'v3nano': v3 Nano, 24 kHz, ONNX/CPU only. Faster on weak CPUs,
+              lower quality than Turbo (especially English / code-switched text).
+        **kwargs: Passed to the engine constructor.
 
-    Returns:
-        BaseVieneuTTS: An instance of a VieNeu-TTS implementation.
+    Raises:
+        ValueError: if ``mode`` is not one of the supported modes.
     """
     match mode:
         case "v3turbo":
@@ -26,24 +21,4 @@ def Vieneu(mode="v3turbo", **kwargs):
         case "v3nano":
             from .v3nano import V3NanoVieNeuTTS
             return V3NanoVieNeuTTS(**kwargs)
-        case "remote" | "api":
-            from .remote import RemoteVieNeuTTS
-            return RemoteVieNeuTTS(**kwargs)
-        case "fast" | "gpu":
-            from .fast import FastVieNeuTTS
-            return FastVieNeuTTS(**kwargs)
-        case "turbo":
-            from .turbo import TurboVieNeuTTS
-            return TurboVieNeuTTS(**kwargs)
-        case "turbo_gpu":
-            from .turbo import TurboGPUVieNeuTTS
-            return TurboGPUVieNeuTTS(**kwargs)
-        case "xpu":
-            try:
-                from .core_xpu import XPUVieNeuTTS
-                return XPUVieNeuTTS(**kwargs)
-            except Exception as e:
-                raise RuntimeError(f"Failed to load XPU backend. Ensure Intel GPU drivers and torch.xpu are installed: {e}") from e
-        case "standard":
-            from .standard import VieNeuTTS
-            return VieNeuTTS(**kwargs)
+    raise ValueError(f"Unknown mode {mode!r}. Valid modes: {', '.join(_MODES)}")

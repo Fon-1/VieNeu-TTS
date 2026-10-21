@@ -4,7 +4,7 @@ VieNeu-TTS — OpenAI-compatible speech API (streaming), CPU or GPU.
 Drop-in for ``POST /v1/audio/speech``: any OpenAI SDK / Pipecat / LiveKit /
 Vercel AI client works by changing ``base_url``. Audio streams as it is
 generated — the first bytes leave ~115 ms after the request on an RTX 3060,
-~600 ms on a 6-core CPU (see docs/streaming.vi.md for every number).
+~600 ms on a 6-core CPU.
 
     uv run python -m apps.openai_speech                 # http://127.0.0.1:8000
     VIENEU_BACKEND=onnx uv run python -m apps.openai_speech   # force CPU

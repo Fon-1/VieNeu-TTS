@@ -57,7 +57,7 @@ services:
   # API profiles — OpenAI-compatible streaming speech API (apps/openai_speech.py)
   #   docker compose -f docker/docker-compose.yml --profile api-gpu up   # RTX: 16 streams
   #   docker compose -f docker/docker-compose.yml --profile api-cpu up   # no GPU: 1-2 streams
-  #   -> POST http://localhost:8000/v1/audio/speech  (docs/streaming.vi.md)
+  #   -> POST http://localhost:8000/v1/audio/speech
   # ========================================================
   api-gpu:
     profiles: ["api-gpu"]
@@ -130,40 +130,6 @@ services:
       timeout: 5s
       start_period: 180s
       retries: 3
-    restart: unless-stopped
-
-  # ========================================================
-  # Serve profile — LEGACY v1/v2 LMDeploy API server (not used by v3)
-  # ========================================================
-  serve:
-    profiles: ["serve"]
-    build:
-      context: ..
-      dockerfile: docker/Dockerfile.serve
-    container_name: vieneu-tts-serve
-    ports:
-      - "${SERVE_PORT:-23333}:23333"
-    environment:
-      - HF_HOME=${HF_HOME:-/root/.cache/huggingface}
-      - PYTHONUNBUFFERED=1
-    volumes:
-      - huggingface_cache:/root/.cache/huggingface
-    command:
-      - "--model"
-      - "${MODEL:-pnnbao-ump/VieNeu-TTS-v2}"
-      - "--model-name"
-      - "${MODEL_NAME:-pnnbao-ump/VieNeu-TTS-v2}"
-      - "--port"
-      - "23333"
-      - "--memory-util"
-      - "${MEMORY_UTIL:-0.3}"
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
     restart: unless-stopped
 
 volumes:

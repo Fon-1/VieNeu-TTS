@@ -1,58 +1,29 @@
-import pytest
-import sys
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
-# Mock heavy modules before importing Vieneu
-mock_torch = MagicMock()
-# Ensure torch.Tensor is available for type hinting
-mock_torch.Tensor = MagicMock
-sys.modules["torch"] = mock_torch
-sys.modules["torch.backends"] = mock_torch.backends
-sys.modules["torch.backends.mps"] = mock_torch.backends.mps
-sys.modules["llama_cpp"] = MagicMock()
-sys.modules["lmdeploy"] = MagicMock()
-sys.modules["neucodec"] = MagicMock()
-sys.modules["transformers"] = MagicMock()
-sys.modules["peft"] = MagicMock()
+import pytest
 
 from vieneu.factory import Vieneu
 
-@patch("vieneu.turbo.TurboVieNeuTTS", create=True)
-def test_factory_turbo(mock_turbo):
-    Vieneu(mode="turbo")
-    mock_turbo.assert_called_once()
 
-@patch("vieneu.v3nano.V3NanoVieNeuTTS", create=True)
+@patch("vieneu.v3turbo.V3TurboVieNeuTTS")
+def test_factory_default_is_v3turbo(mock_turbo):
+    assert Vieneu() is mock_turbo.return_value
+    mock_turbo.assert_called_once_with()
+
+
+@patch("vieneu.v3turbo.V3TurboVieNeuTTS")
+def test_factory_v3turbo_forwards_kwargs(mock_turbo):
+    Vieneu(mode="v3turbo", device="cpu", precision="int8")
+    mock_turbo.assert_called_once_with(device="cpu", precision="int8")
+
+
+@patch("vieneu.v3nano.V3NanoVieNeuTTS")
 def test_factory_v3nano(mock_nano):
-    Vieneu(mode="v3nano", threads=2)
+    assert Vieneu(mode="v3nano", threads=2) is mock_nano.return_value
     mock_nano.assert_called_once_with(threads=2)
 
-@patch("vieneu.turbo.TurboGPUVieNeuTTS", create=True)
-def test_factory_turbo_gpu(mock_turbo_gpu):
-    Vieneu(mode="turbo_gpu")
-    mock_turbo_gpu.assert_called_once()
 
-@patch("vieneu.fast.FastVieNeuTTS", create=True)
-def test_factory_fast(mock_fast):
-    Vieneu(mode="fast")
-    mock_fast.assert_called_once()
-
-@patch("vieneu.standard.VieNeuTTS", create=True)
-def test_factory_standard(mock_standard):
-    Vieneu(mode="standard")
-    mock_standard.assert_called_once()
-
-@patch("vieneu.remote.RemoteVieNeuTTS", create=True)
-def test_factory_remote(mock_remote):
-    Vieneu(mode="remote")
-    mock_remote.assert_called_once()
-
-@patch("vieneu.core_xpu.XPUVieNeuTTS", create=True)
-def test_factory_xpu(mock_xpu):
-    Vieneu(mode="xpu")
-    mock_xpu.assert_called_once()
-
-def test_factory_invalid_mode():
-    # Factory with unknown mode should return None (match-case without default)
-    # The current implementation of factory.py ends with the last case
-    assert Vieneu(mode="unknown") is None
+@pytest.mark.parametrize("mode", ["standard", "fast", "turbo", "turbo_gpu", "remote", "xpu", "unknown"])
+def test_factory_rejects_removed_and_unknown_modes(mode):
+    with pytest.raises(ValueError, match="Valid modes: v3turbo, v3nano"):
+        Vieneu(mode=mode)

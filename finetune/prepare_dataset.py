@@ -60,7 +60,7 @@ def phonemize(text: str) -> str:
     return " ".join(phonemize_text_with_emotions(c) for c in chunks).strip()
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dataset-dir", default=str(ROOT / "finetune" / "dataset"))
     ap.add_argument("--metadata", default=None, help="default: <dataset-dir>/metadata.csv")
@@ -69,8 +69,11 @@ def main() -> None:
     ap.add_argument("--min-sec", type=float, default=3.0)
     ap.add_argument("--max-sec", type=float, default=15.0, help="longer clips are skipped (split them first)")
     ap.add_argument("--base", default="pnnbao-ump/VieNeu-TTS-v3-Turbo", help="model repo (codec + speaker encoder)")
-    args = ap.parse_args()
+    return ap
 
+
+def main(argv: list[str] | None = None) -> None:
+    args = build_parser().parse_args(argv)
     ds_dir = safe_path(args.dataset_dir)
     meta = safe_path(args.metadata) if args.metadata else ds_dir / "metadata.csv"
     audio_dir = safe_path(args.audio_dir) if args.audio_dir else ds_dir / "raw_audio"

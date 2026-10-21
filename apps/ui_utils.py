@@ -3,7 +3,6 @@ import gc
 import sys
 import gradio as gr
 import soundfile as sf
-from functools import lru_cache
 
 def _format_duration(seconds: float) -> str:
     seconds = max(0, int(round(seconds)))
@@ -94,7 +93,7 @@ def wrap_with_estimate(synthesize_fn):
     return wrapper
 
 def cleanup_gpu_memory():
-    """Aggressively cleanup GPU memory (CUDA, MPS, XPU)"""
+    """Aggressively cleanup GPU memory (CUDA, MPS)"""
     if 'torch' in sys.modules:
         import torch
         if hasattr(torch, 'cuda') and torch.cuda.is_available():
@@ -102,22 +101,7 @@ def cleanup_gpu_memory():
             torch.cuda.synchronize()
         if hasattr(torch, 'backends') and hasattr(torch.backends, 'mps') and torch.backends.mps.is_available():
             torch.mps.empty_cache()
-        if hasattr(torch, 'xpu') and torch.xpu.is_available():
-            torch.xpu.empty_cache()
-            torch.xpu.synchronize()
     gc.collect()
-
-@lru_cache(maxsize=32)
-def get_ref_text_cached(text_path: str) -> str:
-    """Cache reference text loading"""
-    with open(text_path, "r", encoding="utf-8") as f:
-        return f.read()
-
-def on_codec_change(codec: str, current_mode: str):
-    is_onnx = "onnx" in codec.lower()
-    if is_onnx and current_mode == "custom_mode":
-        return gr.update(visible=False), gr.update(selected="preset_mode"), "preset_mode"
-    return gr.update(visible=not is_onnx), gr.update(), current_mode
 
 def validate_audio_duration(audio_path):
     if not audio_path:
@@ -132,23 +116,3 @@ def validate_audio_duration(audio_path):
     except Exception:
         pass
     return gr.update(visible=False)
-
-def on_custom_id_change(model_id):
-    # Auto detect LoRA and base model
-    if model_id and "lora" in model_id.lower():
-        # Detect base model
-        if "0.3" in model_id:
-            base_model = "VieNeu-TTS-0.3B (GPU)"
-        else:
-            base_model = "VieNeu-TTS (GPU)"
-
-        return (
-            gr.update(visible=True, value=base_model),
-            gr.update(), gr.update()
-        )
-
-    return (
-        gr.update(visible=False),
-        gr.update(),
-        gr.update()
-    )

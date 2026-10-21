@@ -1,6 +1,5 @@
 import numpy as np
 import pytest
-from vieneu.utils import _linear_overlap_add, extract_speech_ids
 from vieneu_utils.core_utils import (
     split_text_into_chunks,
     split_into_sentences,
@@ -176,25 +175,6 @@ def test_chunking_cuts_at_sentence_boundary_not_mid_quote():
 
 # --- Audio Utils Tests ---
 
-def test_linear_overlap_add():
-    # Create two overlapping frames
-    frame_len = 100
-    stride = 50
-    frame1 = np.ones(frame_len, dtype=np.float32)
-    frame2 = np.ones(frame_len, dtype=np.float32)
-
-    frames = [frame1, frame2]
-    out = _linear_overlap_add(frames, stride)
-
-    # Total length should be stride * (len(frames) - 1) + frame_len = 50 * 1 + 100 = 150
-    assert out.shape == (150,)
-    assert np.any(out != 0)
-    # With all ones and linear OLA, the result should be close to 1.0 where it overlaps
-    assert np.allclose(out[50:100], 1.0)
-
-def test_linear_overlap_add_empty():
-    assert _linear_overlap_add([], 50).shape == (0,)
-
 def test_join_audio_chunks_simple():
     chunks = [np.ones(100), np.zeros(100)]
     joined = join_audio_chunks(chunks, sr=16000)
@@ -228,12 +208,6 @@ def test_join_audio_chunks_empty():
 def test_join_audio_chunks_single():
     chunk = np.ones(100)
     assert np.array_equal(join_audio_chunks([chunk], 16000), chunk)
-
-def test_extract_speech_ids():
-    codes_str = "<|speech_100|><|speech_101|><|speech_102|>"
-    assert extract_speech_ids(codes_str) == [100, 101, 102]
-    assert extract_speech_ids("no speech here") == []
-    assert extract_speech_ids("<|speech_abc|>") == []
 
 # --- Gộp chunk vụn (v3) ---
 
