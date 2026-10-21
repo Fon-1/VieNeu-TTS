@@ -19,3 +19,10 @@ finetune/output/
 
 # Merged Models
 merged_models_cache/
+# Local artifacts (models, reports, audio, backups)
+asr_models/
+roundtrip_reports/
+/*.wav
+*.bak
+*.bak_*
+.vscode/

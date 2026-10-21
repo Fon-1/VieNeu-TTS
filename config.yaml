@@ -14,10 +14,10 @@ backbone_configs:
     supports_streaming: false
     description: "🪶 v3 Nano (PREVIEW) — 24kHz, model flow 48M tham số, rất nhanh, cho edge device (Android) hoặc CPU yếu. Chất lượng kém hơn nhiều so với v3 Turbo (nhất là tiếng Anh/song ngữ); chỉ 6 giọng có sẵn, không clone; đang thử nghiệm. Chỉ dùng khi thực sự cần tốc độ hoặc deploy trên điện thoại."
   # GPU-only extras.
-  "VieNeu-TTS-v2 (GPU)":
+  "VieNeu-TTS-v2":
     repo: pnnbao-ump/VieNeu-TTS-v2
     supports_streaming: false
-    description: "VieNeu-TTS v2 - song ngữ (Anh-Việt) & chế độ podcast (GPU)"
+    description: "VieNeu-TTS v2 - song ngữ (Anh-Việt) & chế độ podcast"
   "VieNeu-TTS (GPU)":
     repo: pnnbao-ump/VieNeu-TTS
     supports_streaming: false

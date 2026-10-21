@@ -126,7 +126,7 @@ filtered_backbones["VieNeu-TTS-v3-Nano (preview)"] = {
 
 # GPU-only extras. On GPU the default is VieNeu-TTS-v2 (GPU); v3 Turbo stays the
 # default (and only option) on CPU machines (the v2/v1 GGUF CPU builds were removed).
-if HAS_GPU:
+if True:
     filtered_backbones["VieNeu-TTS-v2 (GPU)"] = {
         "repo": "pnnbao-ump/VieNeu-TTS-v2",
         "supports_streaming": False,
@@ -1995,6 +1995,19 @@ with gr.Blocks(theme=theme, css=css, title="VieNeu-TTS", head=head_html) as demo
                             placeholder="Dán hoặc gõ văn bản cần đọc vào đây…",
                         )
                         
+                        with gr.Row():
+                            filter_gender = gr.Radio(
+                                ["Tất cả", "Nam", "Nữ"],
+                                value="Tất cả",
+                                label="🚻 Giới tính",
+                                scale=1,
+                            )
+                            filter_region = gr.Radio(
+                                ["Tất cả", "Bắc", "Nam", "Trung"],
+                                value="Tất cả",
+                                label="🗺️ Vùng miền",
+                                scale=1,
+                            )
                         voice_select = gr.Dropdown(
                             choices=[], value=None, label="Giọng mẫu", allow_custom_value=True,
                             info="Giọng bạn lưu ở tab Voice Cloning cũng nằm trong danh sách này.",
@@ -2381,7 +2394,31 @@ with gr.Blocks(theme=theme, css=css, title="VieNeu-TTS", head=head_html) as demo
         btn_load.click(lambda: gr.update(interactive=False), outputs=btn_generate_clone)
         load_event.then(_after_model_load, outputs=[btn_generate_clone, user_voice_dd])
         
+        # --- Voice Filter ---
+        def apply_voice_filter(gender: str, region: str):
+            if not PRESET_VOICES_CACHE:
+                return gr.update()
+            filtered = []
+            for item in PRESET_VOICES_CACHE:
+                label = item[0] if isinstance(item, (list, tuple)) else item
+                label_str = str(label)
+                # Gender: "— Nam ·" or "— Nữ ·"
+                if gender != "Tất cả":
+                    if f"— {gender} ·" not in label_str and f"— {gender}·" not in label_str:
+                        continue
+                # Region: "· Bắc ·" or "· Nam ·" or "· Trung ·" or end of segment
+                if region != "Tất cả":
+                    if f"· {region} ·" not in label_str and f"· {region}·" not in label_str:
+                        continue
+                filtered.append(item)
+            new_val = filtered[0][1] if filtered and isinstance(filtered[0], (list, tuple)) else (filtered[0] if filtered else None)
+            return gr.update(choices=filtered, value=new_val)
+
+        filter_gender.change(fn=apply_voice_filter, inputs=[filter_gender, filter_region], outputs=[voice_select])
+        filter_region.change(fn=apply_voice_filter, inputs=[filter_gender, filter_region], outputs=[voice_select])
+
         # --- PDF Upload Event Handlers ---
+
         def on_pdf_upload(pdf_file):
             """Extract text from uploaded PDF and populate text input."""
             if not pdf_file:

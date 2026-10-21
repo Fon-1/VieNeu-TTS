@@ -324,7 +324,8 @@ class OnnxV3LiteEngine:
             feed[f"past_v_{i}"] = pv[i]
         return feed
 
-    def _acoustic_frame(self, h, temperature, top_k, top_p, rep_pen, hist):
+    def _acoustic_frame(self, h, temperature, top_k, top_p, rep_pen, hist,
+                         frames_recent=None, frame_block_n=0):
         H = self.hidden
         cond = h[0].astype(np.float32)
         txt = self.text_emb[self.sgs].astype(np.float32)
@@ -338,6 +339,17 @@ class OnnxV3LiteEngine:
 
         def samp(ch, vec):
             logits = vec.astype(np.float32) @ self.audio_emb[ch].T   # (Va,)
+            # ── frame-level n-gram block ───────────────────────────────
+            if frames_recent and frame_block_n > 0:
+                blocked = set()
+                for rf in frames_recent[-frame_block_n:]:
+                    if all(codes[c] == rf[c] for c in range(ch)):
+                        blocked.add(rf[ch])
+                if blocked:
+                    logits = logits.copy()
+                    idx = np.fromiter(blocked, dtype=np.int64, count=len(blocked))
+                    logits[idx] = -1e9
+            # ── per-channel code repetition penalty (original) ───────
             prev = hist[ch] if hist is not None else None
             code = self._sample(logits, temperature, top_k, top_p, rep_pen, prev)
             if hist is not None:
@@ -384,7 +396,8 @@ class OnnxV3LiteEngine:
               ref_audio=None, ref_text=None, ref_phonemes=None,
               temperature: float = 0.8, top_k: int = 25, top_p: float = 0.95,
               max_new_frames: int = 300, repetition_penalty: float = 1.2,
-              repetition_window: int = DEFAULT_REP_WINDOW, frame_cap: bool = True, **_kw):
+              repetition_window: int = DEFAULT_REP_WINDOW, frame_cap: bool = True,
+              frame_block_n: int = 8, **_kw):
         if ref_codes is None and ref_audio is not None:
             speaker_emb, ref_codes = self.prepare_reference(ref_audio, use_ref_codes=use_ref_codes)
         if phonemes is None:
@@ -411,9 +424,18 @@ class OnnxV3LiteEngine:
                 Tprompt = prompt_embeds.shape[1]
                 hist = RepetitionHistory(self.n_vq, repetition_window) if not math.isclose(repetition_penalty, 1.0) else None
                 frames: List[np.ndarray] = []
+                frames_recent: List[tuple] = []
                 for t in range(max_new_frames):
-                    codes, eos = self._acoustic_frame(h, temperature, top_k, top_p, repetition_penalty, hist)
+                    codes, eos = self._acoustic_frame(
+                        h, temperature, top_k, top_p, repetition_penalty, hist,
+                        frames_recent=frames_recent if frame_block_n > 0 else None,
+                        frame_block_n=frame_block_n,
+                    )
                     frames.append(np.asarray(codes, dtype=np.int64))
+                    if frame_block_n > 0:
+                        frames_recent.append(tuple(codes))
+                        if len(frames_recent) > max(frame_block_n * 2, 32):
+                            frames_recent = frames_recent[-frame_block_n:]
                     if eos:
                         break
                     slot = np.full((1, 1, self.n_vq + 1), self.audio_pad, dtype=np.int64)
