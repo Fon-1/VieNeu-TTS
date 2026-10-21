@@ -1,4 +1,4 @@
-"""Turn a folder of clips + transcripts of ONE speaker into a training file for LoRA fine-tuning.
+"""Turn transcribed clips into a training file for voice or multi-speaker emotion LoRA.
 
 Input layout (default ``finetune/dataset/``)::
 
@@ -6,8 +6,9 @@ Input layout (default ``finetune/dataset/``)::
       metadata.csv        one line per clip:  file_name|text
       raw_audio/          the clips referenced by metadata.csv (wav/flac/mp3, any sample rate)
 
-All clips must be the same speaker: a LoRA teaches the model one voice, conditioned on
-the speaker embedding of each clip and nothing else (no in-context reference clip).
+Voice adaptation normally uses one speaker. Emotion adaptation intentionally uses
+multiple speakers: every clip retains its own speaker embedding (no in-context
+reference clip). Use --multi-speaker to document this choice in the preparation log.
 
 Output: ``dataset/train.parquet`` with columns
 ``phones, codes, speaker_embedding, duration, text, file_name``.
@@ -21,6 +22,10 @@ and the 192-d speaker embedding comes from the same speaker encoder used for clo
 from __future__ import annotations
 
 import argparse
+import csv
+import json
+import math
+import re
 import sys
 import time
 from pathlib import Path
@@ -41,7 +46,10 @@ def read_metadata(path: Path):
             line = line.strip()
             if not line or (ln == 1 and line.lower().startswith("file_name|")):
                 continue
-            parts = line.split("|")
+            # CSV quoting supports literal pipes; also accept raw <|emotion_k|>
+            # tokens in the historical file_name|text format.
+            protected = re.sub(r"<\|emotion_\d+\|>", lambda m: m[0].replace("|", "\x00"), line)
+            parts = [p.replace("\x00", "|") for p in next(csv.reader([protected], delimiter="|"))]
             if len(parts) < 2:
                 print(f"  skip line {ln}: expected file_name|text")
                 continue
@@ -49,8 +57,8 @@ def read_metadata(path: Path):
                 extra += 1
             rows.append({"file_name": parts[0].strip(), "text": parts[1].strip()})
     if extra:
-        print(f"  note: {extra} line(s) carry a 3rd column — ignored. A LoRA is one speaker; "
-              f"every clip in this folder must be the same voice.")
+        print(f"  note: {extra} line(s) carry a 3rd column — ignored; "
+              "conditioning uses the speaker embedding extracted from each clip.")
     return rows
 
 
@@ -58,6 +66,33 @@ def phonemize(text: str) -> str:
     from vieneu_utils.phonemize_text import normalize_to_chunks_v3_with_gaps, phonemize_text_with_emotions
     chunks, _ = normalize_to_chunks_v3_with_gaps(text, max_chars=1_000_000)
     return " ".join(phonemize_text_with_emotions(c) for c in chunks).strip()
+
+
+def check_codec_frames(codes, samples, sr, n_vq):
+    """Reject missing/extra codec frames, including the issue #198 appended frame."""
+    from vieneu_utils.core_utils import CODEC_SAMPLES_PER_FRAME
+    expected = math.ceil(round(samples * 48000 / sr) / CODEC_SAMPLES_PER_FRAME)
+    if codes.shape != (expected, n_vq):
+        raise ValueError(f"Codec frame count/shape {codes.shape}, expected {(expected, n_vq)}; "
+                         "check encoder padding (issue #198)")
+    if not np.issubdtype(codes.dtype, np.integer) or np.any(codes < 0) or np.any(codes >= 1024):
+        raise ValueError("Invalid MOSS codebook indices")
+
+
+def check_tail_codes(recs):
+    from collections import Counter
+    from vieneu_utils.core_utils import ENCODER_PAD_CODE
+    last = Counter(x["codes"][-1][0] for x in recs)
+    code, n_same = last.most_common(1)[0]
+    if len(recs) >= 20 and last[ENCODER_PAD_CODE] / len(recs) > 0.5:
+        raise ValueError(f"{last[ENCODER_PAD_CODE]}/{len(recs)} rows end with the known encoder "
+                         f"pad artifact {ENCODER_PAD_CODE} (issue #198); do not train")
+    # Repeated silence is not the extra pad frame. The E1 codec probe produces
+    # CB0=482 for real silence, while the extra frame is 455 and is sliced off.
+    if len(recs) >= 20 and n_same / len(recs) > 0.5:
+        print(f"  note: common final codebook-0={code} in {n_same}/{len(recs)} rows; "
+              "frame counts verified, not the known pad artifact")
+    return {"last_cb0_counts": dict(last), "known_pad_tail_count": last[ENCODER_PAD_CODE]}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -69,6 +104,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--min-sec", type=float, default=3.0)
     ap.add_argument("--max-sec", type=float, default=15.0, help="longer clips are skipped (split them first)")
     ap.add_argument("--base", default="pnnbao-ump/VieNeu-TTS-v3-Turbo", help="model repo (codec + speaker encoder)")
+    ap.add_argument("--multi-speaker", action="store_true", help="intentional multi-speaker emotion dataset")
     return ap
 
 
@@ -80,6 +116,7 @@ def main(argv: list[str] | None = None) -> None:
     out = safe_path(args.out) if args.out else ds_dir / "train.parquet"
     rows = read_metadata(meta)
     print(f"{len(rows)} clips listed in {meta}")
+    print("speaker policy: " + ("multi-speaker emotion" if args.multi_speaker else "voice adaptation"))
 
     import soundfile as sf
     from vieneu import Vieneu
@@ -101,6 +138,7 @@ def main(argv: list[str] | None = None) -> None:
         if not phones:
             print(f"  skip {r['file_name']}: empty phonemes"); skipped += 1; continue
         codes = eng._encode_ref_wav(wav, sr)                        # (T, 16) int64 @ 12.5 frames/s
+        check_codec_frames(codes, len(wav), sr, eng.n_vq)
         emb = np.asarray(spk_enc.embed(wav, sr), dtype=np.float32)  # (192,)
         recs.append({"file_name": r["file_name"], "text": r["text"],
                      "phones": phones, "codes": codes.astype(np.int64).tolist(),
@@ -110,18 +148,18 @@ def main(argv: list[str] | None = None) -> None:
 
     if not recs:
         raise SystemExit("No usable clips.")
-    # Issue #198: a bug in the encoder used to end EVERY row with the same
-    # codebook-0 value (455, the pad-frame artifact) and the model learnt to
-    # emit it after each sentence. Clean data never agrees on a last code.
-    from collections import Counter
-    last = Counter(x["codes"][-1][0] for x in recs)
-    code, n_same = last.most_common(1)[0]
-    if len(recs) >= 20 and n_same / len(recs) > 0.5:
-        raise SystemExit(f"{n_same}/{len(recs)} rows end with codebook-0 = {code}: the encoder is appending a "
-                         f"pad frame (issue #198). Update vieneu and rebuild — training on this teaches the "
-                         f"model to say that frame after every sentence.")
+    tail_stats = check_tail_codes(recs)
     import pyarrow as pa, pyarrow.parquet as pq
     pq.write_table(pa.Table.from_pylist(recs), str(out))
+    summary = {"rows": len(recs), "skipped": skipped, "multi_speaker": args.multi_speaker,
+               "seconds": sum(x["duration"] for x in recs), "codec_frame_counts_verified": True,
+               "codec_providers": eng._sess_codec_enc.get_providers(),
+               "speaker_providers": spk_enc.session.get_providers(),
+               "speaker_encoder": spk_enc.onnx_path, "codec_encoder": eng._codec_enc_path,
+               **tail_stats}
+    out.with_suffix(".validation.json").write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tts.close()
     total = sum(x["duration"] for x in recs)
     print(f"\nwrote {out}: {len(recs)} rows, {total/60:.1f} min of audio, skipped={skipped}")
 

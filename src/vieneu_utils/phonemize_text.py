@@ -32,6 +32,11 @@ _EMOTION_TAG_TO_K = {
     "chuckle": 1, "cười": 1, "cuoi": 1,
     "sigh": 2, "thở dài": 2, "tho dai": 2,
     "clear throat": 3, "hắng giọng": 3, "hang giong": 3,
+    # E1 expressive styles: require a checkpoint trained for slots 4..7.
+    "vui": 4, "happy": 4, "excited": 4,
+    "buồn": 5, "sad": 5,
+    "giận": 6, "angry": 6,
+    "thì thầm": 7, "whispers": 7, "whisper": 7,
 }
 # Split on a [bracketed tag] or an already-resolved <|emotion_k|> token.
 _EMOTION_SPLIT_RE = re.compile(r"(\[[^\]]+\]|<\|emotion_\d+\|>)")
@@ -106,7 +111,9 @@ def phonemize_text_with_emotions(text: str) -> str:
     ``[hắng giọng]`` (or the English ``[chuckle]``/``[sigh]``/``[clear throat]``,
     or an explicit ``<|emotion_k|>``) are kept as ``<|emotion_1|>``/``<|emotion_2|>``/
     ``<|emotion_3|>`` in the phoneme stream instead of being spelled out. Used by the
-    v3 Turbo emotion checkpoint. Spacing matches the training data exactly: one
+    v3 Turbo emotion checkpoint. E1 also maps [vui]/[buồn]/[giận]/[thì thầm]
+    and their English aliases to slots 4..7 (these need E1-trained weights).
+    Spacing matches the training data exactly: one
     space before the token, with following punctuation attached.
     """
     if "[" not in text and "<|emotion_" not in text:

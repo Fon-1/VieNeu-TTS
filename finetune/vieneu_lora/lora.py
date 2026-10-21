@@ -5,6 +5,8 @@ acoustic decoder, embeddings and the speaker projection stay frozen (``target="a
 also adapts the acoustic decoder). ``unfreeze`` lets you fully train a few named
 sub-modules on top (e.g. ``["xvec_proj"]``) — those weights are then saved next to the
 adapter and applied again by :func:`load_adapter`.
+``train_token_ids`` adds a small tied input/output embedding delta for only those
+text-token rows; all other embedding rows stay bit-identical, including under AdamW.
 """
 from __future__ import annotations
 
@@ -21,7 +23,8 @@ _EXTRA_FILE = "extra_trainable.safetensors"
 
 
 def attach_lora(model, *, r: int = 16, alpha: int = 32, dropout: float = 0.05,
-                target: str = "backbone", unfreeze: Sequence[str] = ()):
+                target: str = "backbone", unfreeze: Sequence[str] = (),
+                train_token_ids: Sequence[int] = ()):
     """Wrap ``model`` in a PEFT model with LoRA layers injected in place.
 
     The returned PeftModel owns saving/merging; the original ``model`` object keeps
@@ -37,6 +40,9 @@ def attach_lora(model, *, r: int = 16, alpha: int = 32, dropout: float = 0.05,
         for p in mod.parameters():
             p.requires_grad_(True)
     peft_model._vieneu_unfreeze = list(unfreeze)
+    if train_token_ids:
+        from .token_rows import attach_token_rows
+        attach_token_rows(model, train_token_ids)
     return peft_model
 
 
@@ -53,11 +59,15 @@ def save_adapter(peft_model, out_dir: str | Path, tokenizer=None) -> Path:
     """Write ``adapter_config.json`` + ``adapter_model.safetensors`` (+ unfrozen extras)."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    peft_model.save_pretrained(str(out))
+    from .token_rows import save_token_rows, token_rows
+    base = peft_model.base_model.model
+    # Deltas have their own compact checkpoint; never serialize the full frozen
+    # embeddings as a PEFT side effect.
+    peft_model.save_pretrained(str(out), **({"save_embedding_layers": False} if token_rows(base) else {}))
+    save_token_rows(base, out)
     extras = getattr(peft_model, "_vieneu_unfreeze", []) or []
     if extras:
         from safetensors.torch import save_file
-        base = peft_model.base_model.model
         sd = {}
         for name in extras:
             for k, v in base.get_submodule(name).state_dict().items():
@@ -81,12 +91,15 @@ def load_adapter(model, adapter_dir: str | Path):
         missing, unexpected = model.load_state_dict(sd, strict=False)
         if unexpected:
             raise RuntimeError(f"extra_trainable has unknown keys: {unexpected[:5]}")
+    from .token_rows import load_token_rows
+    load_token_rows(model, adapter_dir)
     return peft_model
 
 
 def merge_lora_into(peft_model):
     """Fold the adapters into the base weights and return the plain model."""
-    return peft_model.merge_and_unload()
+    from .token_rows import merge_token_rows
+    return merge_token_rows(peft_model.merge_and_unload())
 
 
 # Weights that alias another tensor (tied embeddings/heads) — not stored, re-tied on load.

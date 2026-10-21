@@ -122,16 +122,20 @@ SINGLE_WORD_MAX_FRAMES = 13      # trần cho chunk 1 tiếng (~1s @ 12.5 frame/
 SYLLABLE_CAP_PER_EXTRA = 5       # +frame cho mỗi tiếng thêm
 SYLLABLE_CAP_MAX_SYL = 4         # chunk dài hơn dùng công thức theo phoneme
 _SINGLE_WORD_MAX_PHONES = 24     # phoneme tối đa hợp lý cho MỘT tiếng
+_STYLE_EMOTION_RE = re.compile(r"<\|emotion_[4-7]\|>")
 
 
 def is_cue_only(phonemes: str) -> bool:
     """Chunk chỉ gồm emotion cue ("[cười]", "[thở dài]"...), không có tiếng nào."""
-    ph = phonemes or ""
+    ph = _STYLE_EMOTION_RE.sub("", phonemes or "")
     return "<|emotion_" in ph and not any(ch.isalpha() for ch in _FRAME_MARKUP_RE.sub("", ph))
 
 
 def max_expected_frames(phonemes: str) -> int:
     """Số frame TỐI ĐA hợp lý cho chunk có chuỗi ``phonemes`` này."""
+    # E1 styles change delivery, not the spoken syllable count. Unlike a laugh
+    # or sigh, they must not disable the existing short-utterance guard.
+    phonemes = _STYLE_EMOTION_RE.sub("", phonemes or "").strip()
     stripped = _FRAME_MARKUP_RE.sub("", phonemes or "")
     eff_len = len(stripped)
     cap = _FRAME_CAP_SLACK + int(np.ceil(MAX_FRAMES_PER_PHONE * eff_len))
@@ -696,6 +700,7 @@ def babble_suspect(wav: np.ndarray, sr: int, phonemes: str, cap_frames: int,
     (đo A/B 720 chunk: mọi ca bịa thêm từ đều là chunk 1 tiếng ở 12-13/13 frame,
     chunk 1 tiếng bình thường EOS ở 6-9 frame).
     """
+    phonemes = _STYLE_EMOTION_RE.sub("", phonemes or "").strip()
     if n_frames is None:
         n_frames = int(round(len(wav) / (sr / frames_per_sec)))
     if is_cue_only(phonemes):

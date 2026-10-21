@@ -106,6 +106,13 @@ def test_engine_infer_shapes(bundle):
     assert wav.size <= round(1.2 * FPS) * 6 * 256          # never longer than the predicted 1.2 s
 
 
+@pytest.mark.parametrize("k", [4, 5, 6, 7, 99])
+def test_nano_drops_unsupported_emotion_token_atomically(bundle, k):
+    eng = _engine(bundle)
+    eng.vocab.update({ch: 20 + i for i, ch in enumerate("emotion_45679<>|")})
+    assert eng.encode_phones(f"a<|emotion_{k}|> b.").tolist() == eng.encode_phones("a b.").tolist()
+
+
 def test_engine_clamps_duration_to_training_ceiling(bundle):
     eng = _engine(bundle, _LongDurSession)                   # head predicts 60 s
     wav = eng.infer("a b.", np.zeros(192, np.float32), np.zeros((S, C), np.float32), steps=1, cfg=0.0)

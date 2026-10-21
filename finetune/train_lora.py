@@ -1,8 +1,8 @@
-"""LoRA fine-tuning of VieNeu-TTS v3 Turbo on ONE voice.
+"""LoRA fine-tuning of VieNeu-TTS v3 Turbo for voice or multi-speaker emotion adaptation.
 
-The dataset is one speaker (see prepare_dataset.py); the model is conditioned on the
-speaker embedding only, with no in-context reference clip, so the merged model speaks
-the voice from `voice="<name>"` enrolled with make_voice.py (embedding, no reference codes).
+Voice datasets usually contain one speaker; emotion datasets intentionally contain
+many. Each clip supplies its own speaker embedding, without an in-context reference.
+New emotion slots need --train-token-ids 12,13,14,15 in addition to attention/MLP LoRA.
 
     uv run python finetune/train_lora.py --data finetune/dataset/train.parquet --run my_voice
 
@@ -51,6 +51,8 @@ def parse_args():
     ap.add_argument("--dropout", type=float, default=0.05)
     ap.add_argument("--target", default="backbone", help="'backbone' (default), 'all' (+acoustic decoder) or a regex")
     ap.add_argument("--unfreeze", default="", help="comma-separated sub-modules to train fully, e.g. xvec_proj")
+    ap.add_argument("--train-token-ids", default="",
+                    help="comma-separated text IDs with trainable tied embedding deltas; E1: 12,13,14,15")
     # data
     ap.add_argument("--max-length", type=int, default=1024)
     ap.add_argument("--eval-ratio", type=float, default=0.03)
@@ -112,11 +114,18 @@ def main() -> None:
     if args.grad_checkpoint:
         model.semantic_backbone.gradient_checkpointing_enable()
     unfreeze = [s.strip() for s in args.unfreeze.split(",") if s.strip()]
+    train_token_ids = [int(s.strip()) for s in args.train_token_ids.split(",") if s.strip()]
+    # Refuse a tokenizer/config mismatch before spending GPU time.
+    for k in range(4, 8):
+        expected = getattr(model.config, f"emotion_{k}_token_id")
+        if expected in train_token_ids and tokenizer.encode(f"<|emotion_{k}|>", add_special_tokens=False) != [expected]:
+            raise ValueError(f"Tokenizer/config mismatch for emotion_{k}")
     peft_model = attach_lora(model, r=args.r, alpha=args.alpha, dropout=args.dropout,
-                             target=args.target, unfreeze=unfreeze)
+                             target=args.target, unfreeze=unfreeze, train_token_ids=train_token_ids)
     n_train = sum(p.numel() for p in trainable_parameters(model))
     n_all = sum(p.numel() for p in model.parameters())
-    print(f"trainable params: {n_train/1e6:.2f}M / {n_all/1e6:.1f}M ({100*n_train/n_all:.2f}%)  target={args.target} unfreeze={unfreeze}")
+    print(f"trainable params: {n_train/1e6:.2f}M / {n_all/1e6:.1f}M ({100*n_train/n_all:.2f}%)  "
+          f"target={args.target} unfreeze={unfreeze} train_token_ids={train_token_ids}")
 
     # ── data ──
     rows = load_rows(safe_path(args.data))

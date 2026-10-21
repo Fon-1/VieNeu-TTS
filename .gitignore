@@ -16,6 +16,7 @@ outputs/
 # Finetune Data & Checkpoints
 finetune/dataset/
 finetune/output/
+emotion_data/
 
 # Merged Models
 merged_models_cache/

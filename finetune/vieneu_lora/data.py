@@ -1,7 +1,7 @@
-"""Training rows -> 2-D token sequences for VieNeu-TTS v3 Turbo (one speaker).
+"""Training rows -> 2-D token sequences for VieNeu-TTS v3 Turbo.
 
-A LoRA here teaches the model ONE voice, so the conditioning is deliberately
-minimal: the clip's own speaker embedding and no in-context reference clip. At
+Voice adaptation usually uses one speaker; emotion adaptation may use many.
+Conditioning stays per clip: its own speaker embedding and no in-context reference. At
 inference the voice is called the same way — a speaker embedding enrolled from a
 clip of that speaker, no reference codes (``make_voice.py``) — so training and
 inference see the same prompt.

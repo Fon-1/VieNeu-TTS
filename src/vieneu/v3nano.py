@@ -28,6 +28,7 @@ import json
 import logging
 import math
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Any, Dict, Generator, List, Optional, Tuple, Union
@@ -232,9 +233,9 @@ class OnnxV3NanoEngine:
     def encode_phones(self, phones: str) -> np.ndarray:
         """Phone string (may contain ``<|emotion_k|>``) -> ids [1, L]. Unknown characters
         are dropped with a one-time warning instead of failing the whole request."""
-        s = phones
-        for tag, ch in self.emotion_map.items():
-            s = s.replace(tag, ch)
+        # Drop unsupported tokens as a whole. Otherwise letters in "emotion"
+        # leak into Nano's phone vocabulary and become unintended speech.
+        s = re.sub(r"<\|emotion_\d+\|>", lambda m: self.emotion_map.get(m[0], ""), phones)
         ids = [self.bos]
         for ch in s:
             i = self.vocab.get(ch)
