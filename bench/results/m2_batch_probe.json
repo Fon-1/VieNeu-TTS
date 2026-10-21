@@ -1,0 +1,162 @@
+{
+  "measurements": [
+    {
+      "batch_size": 1,
+      "seconds": 36.46306239999922,
+      "comparisons": [
+        {
+          "id": "story_60",
+          "same_text": false,
+          "text": "Chiều mấy, Linh trở về ngôi làng bên sông sau nhiều năm xa cách. Con đường đất vẫn chạy quanh những hàng tre, nhưng chiếc cầu gỗ cũ đã được thay bằng một cây cầu mới. Cô dừng lại trước căn nhà nhỏ của bà, đưa tay chạm vào cánh cửa quen thuộc. Trong bếp, nồi khoai đang tỏa hơi ấm, bà ngẩn lên. Mỉm cười như thế, cô chỉ vừa đi trở về, không ai nói gì trong một lúc lâu. Linh đặt chiếc túi xuống, ngồi bên bà và nghe tiếng mưa bắt đầu rơi trên mái ngói. Bà kể rằng cây xoài sau vườn năm nay sai quả, đám trẻ hàng xóm thường đến xin hái rồi giúp bà quét sân. Linh nhớ ngày còn bé, mình cũng từng đứng dưới gốc cây ấy chở một trái xoài chính rụng vào lòng bàn tay. Khi mưa tạnh, hai bà cháu bước ra hiên, mùi đất ấm hòa với hương hoa nhại, bên kia sông, những ô cửa lần lượt sáng đèn. Linh trợt hiểu rằng có những điều không cần tìm kiếm ở nơi xa. Chỉ cần trở về, ngồi xuống và lắng nghe, cô đã có thể tìm lại sự bình yên mà mình tưởng đã đánh mất.",
+          "old_text": "Chiều mấy, Linh trở về ngôi làng bên sông sau nhiều năm xa cách. Con đường đất vẫn chạy quanh những hàng tre, nhưng chiếc cầu gỗ cũ đã được thay bằng một cây cầu mới. Cô dừng lại trước căn nhà nhỏ của bà, đưa tay chạm vào cánh cửa quen thuộc. Trong bếp, nồi khoai đang tỏa hơi ấm, bà ngẩn lên. Mỉm cười như thế, cô chỉ vừa đi trở về, không ai nói gì trong một lúc lâu. Linh đặt chiếc túi xuống, ngồi bên bà và nghe tiếng mưa bắt đầu rơi trên mái ngói. Bà kể rằng cây xoài sau vườn năm nay sai quả, đám trẻ hàng xóm thường đến xin hái rồi giúp bà quét sân. Linh nhớ ngày còn bé, mình cũng từng đứng dưới gốc cây ấy chở một trái xoài chính rụng vào lòng bàn tay. Khi mưa tạnh, hai bà cháu bước ra hiên, mùi đất ấm hòa với hương hoa nhại, bên kia sông, những ô cửa lần lượt sáng đèn. Linh trật hiểu rằng có những điều không cần tìm kiếm ở nơi xa. Chỉ cần trở về, ngồi xuống và lắng nghe, cô đã có thể tìm lại sự bình yên mà mình tưởng đã đánh mất.",
+          "cer": 0.015217391304347827,
+          "old_cer": 0.016304347826086956
+        },
+        {
+          "id": "short_01",
+          "same_text": true,
+          "text": "Chào!",
+          "old_text": "Chào!",
+          "cer": 0.0,
+          "old_cer": 0.0
+        },
+        {
+          "id": "short_05",
+          "same_text": true,
+          "text": "Ừ.",
+          "old_text": "Ừ.",
+          "cer": 0.0,
+          "old_cer": 0.0
+        },
+        {
+          "id": "short_15",
+          "same_text": true,
+          "text": "Rất vui gặp bạn.",
+          "old_text": "Rất vui gặp bạn.",
+          "cer": 0.0,
+          "old_cer": 0.0
+        },
+        {
+          "id": "questions_01",
+          "same_text": true,
+          "text": "Vì sao?",
+          "old_text": "Vì sao?",
+          "cer": 0.0,
+          "old_cer": 0.0
+        },
+        {
+          "id": "questions_15",
+          "same_text": true,
+          "text": "Nếu ngày mai trời mưa thì chúng ta sẽ làm gì?",
+          "old_text": "Nếu ngày mai trời mưa thì chúng ta sẽ làm gì?",
+          "cer": 0.0,
+          "old_cer": 0.0
+        },
+        {
+          "id": "long_sentence_01",
+          "same_text": true,
+          "text": "Buổi sáng khi những tia nắng đầu tiên chiếu qua cửa sổ, bà mở ấm trà và gọi các cháu ra sân để cùng chăm sóc những chậu hoa vừa nở.",
+          "old_text": "Buổi sáng khi những tia nắng đầu tiên chiếu qua cửa sổ, bà mở ấm trà và gọi các cháu ra sân để cùng chăm sóc những chậu hoa vừa nở.",
+          "cer": 0.0,
+          "old_cer": 0.0
+        },
+        {
+          "id": "long_sentence_05",
+          "same_text": true,
+          "text": "Mặc dù trời mưa khá lớn, các bạn học sinh vẫn đến thư viện đúng giờ, cùng nhau sắp xếp sách và chuẩn bị chương trình kể chuyện cho trẻ nhỏ.",
+          "old_text": "Mặc dù trời mưa khá lớn, các bạn học sinh vẫn đến thư viện đúng giờ, cùng nhau sắp xếp sách và chuẩn bị chương trình kể chuyện cho trẻ nhỏ.",
+          "cer": 0.0,
+          "old_cer": 0.0
+        },
+        {
+          "id": "long_sentence_15",
+          "same_text": true,
+          "text": "Cô giáo đọc chậm từng câu, dừng lại ở những dấu hỏi và mời học sinh giải thích vì sao nhân vật trong câu chuyện lại đưa ra quyết định như vậy.",
+          "old_text": "Cô giáo đọc chậm từng câu, dừng lại ở những dấu hỏi và mời học sinh giải thích vì sao nhân vật trong câu chuyện lại đưa ra quyết định như vậy.",
+          "cer": 0.0,
+          "old_cer": 0.0
+        }
+      ]
+    },
+    {
+      "batch_size": 4,
+      "seconds": 22.41772899999978,
+      "comparisons": [
+        {
+          "id": "story_60",
+          "same_text": false,
+          "text": "Chiều mấy, Linh trở về ngôi làng bên sông sau nhiều năm xa cách. Con đường đất vẫn chạy quanh những hàng tre, nhưng chiếc cầu gỗ cũ đã được thay bằng một cây cầu mới. Cô dừng lại trước căn nhà nhỏ của bà, đưa tay chạm vào cánh cửa quen thuộc. Trong bếp, nồi khoai đang tỏa hơi ấm, bà ngẩn lên. Mỉm cười như thế, cô chỉ vừa đi trở về, không ai nói gì trong một lúc lâu. Linh đặt chiếc túi xuống, ngồi bên bà và nghe tiếng mưa bắt đầu rơi trên mái ngói. Bà kể rằng cây xoài sau vườn năm nay sai quả, đám trẻ hàng xóm thường đến xin hái rồi giúp bà quét sân. Linh nhớ ngày còn bé, mình cũng từng đứng dưới gốc cây ấy chở một trái xoài chính rụng vào lòng bàn tay. Khi mưa tạnh, hai bà cháu bước ra hiên, mùi đất ấm hòa với hương hoa nhại, bên kia sông, những ô cửa lần lượt sáng đèn. Linh trợt hiểu rằng có những điều không cần tìm kiếm ở nơi xa. Chỉ cần trở về, ngồi xuống và lắng nghe, cô đã có thể tìm lại sự bình yên mà mình tưởng đã đánh mất.",
+          "old_text": "Chiều mấy, Linh trở về ngôi làng bên sông sau nhiều năm xa cách. Con đường đất vẫn chạy quanh những hàng tre, nhưng chiếc cầu gỗ cũ đã được thay bằng một cây cầu mới. Cô dừng lại trước căn nhà nhỏ của bà, đưa tay chạm vào cánh cửa quen thuộc. Trong bếp, nồi khoai đang tỏa hơi ấm, bà ngẩn lên. Mỉm cười như thế, cô chỉ vừa đi trở về, không ai nói gì trong một lúc lâu. Linh đặt chiếc túi xuống, ngồi bên bà và nghe tiếng mưa bắt đầu rơi trên mái ngói. Bà kể rằng cây xoài sau vườn năm nay sai quả, đám trẻ hàng xóm thường đến xin hái rồi giúp bà quét sân. Linh nhớ ngày còn bé, mình cũng từng đứng dưới gốc cây ấy chở một trái xoài chính rụng vào lòng bàn tay. Khi mưa tạnh, hai bà cháu bước ra hiên, mùi đất ấm hòa với hương hoa nhại, bên kia sông, những ô cửa lần lượt sáng đèn. Linh trật hiểu rằng có những điều không cần tìm kiếm ở nơi xa. Chỉ cần trở về, ngồi xuống và lắng nghe, cô đã có thể tìm lại sự bình yên mà mình tưởng đã đánh mất.",
+          "cer": 0.015217391304347827,
+          "old_cer": 0.016304347826086956
+        },
+        {
+          "id": "short_01",
+          "same_text": true,
+          "text": "Chào!",
+          "old_text": "Chào!",
+          "cer": 0.0,
+          "old_cer": 0.0
+        },
+        {
+          "id": "short_05",
+          "same_text": true,
+          "text": "Ừ.",
+          "old_text": "Ừ.",
+          "cer": 0.0,
+          "old_cer": 0.0
+        },
+        {
+          "id": "short_15",
+          "same_text": true,
+          "text": "Rất vui gặp bạn.",
+          "old_text": "Rất vui gặp bạn.",
+          "cer": 0.0,
+          "old_cer": 0.0
+        },
+        {
+          "id": "questions_01",
+          "same_text": true,
+          "text": "Vì sao?",
+          "old_text": "Vì sao?",
+          "cer": 0.0,
+          "old_cer": 0.0
+        },
+        {
+          "id": "questions_15",
+          "same_text": true,
+          "text": "Nếu ngày mai trời mưa thì chúng ta sẽ làm gì?",
+          "old_text": "Nếu ngày mai trời mưa thì chúng ta sẽ làm gì?",
+          "cer": 0.0,
+          "old_cer": 0.0
+        },
+        {
+          "id": "long_sentence_01",
+          "same_text": true,
+          "text": "Buổi sáng khi những tia nắng đầu tiên chiếu qua cửa sổ, bà mở ấm trà và gọi các cháu ra sân để cùng chăm sóc những chậu hoa vừa nở.",
+          "old_text": "Buổi sáng khi những tia nắng đầu tiên chiếu qua cửa sổ, bà mở ấm trà và gọi các cháu ra sân để cùng chăm sóc những chậu hoa vừa nở.",
+          "cer": 0.0,
+          "old_cer": 0.0
+        },
+        {
+          "id": "long_sentence_05",
+          "same_text": true,
+          "text": "Mặc dù trời mưa khá lớn, các bạn học sinh vẫn đến thư viện đúng giờ, cùng nhau sắp xếp sách và chuẩn bị chương trình kể chuyện cho trẻ nhỏ.",
+          "old_text": "Mặc dù trời mưa khá lớn, các bạn học sinh vẫn đến thư viện đúng giờ, cùng nhau sắp xếp sách và chuẩn bị chương trình kể chuyện cho trẻ nhỏ.",
+          "cer": 0.0,
+          "old_cer": 0.0
+        },
+        {
+          "id": "long_sentence_15",
+          "same_text": true,
+          "text": "Cô giáo đọc chậm từng câu, dừng lại ở những dấu hỏi và mời học sinh giải thích vì sao nhân vật trong câu chuyện lại đưa ra quyết định như vậy.",
+          "old_text": "Cô giáo đọc chậm từng câu, dừng lại ở những dấu hỏi và mời học sinh giải thích vì sao nhân vật trong câu chuyện lại đưa ra quyết định như vậy.",
+          "cer": 0.0,
+          "old_cer": 0.0
+        }
+      ]
+    }
+  ],
+  "speedup": 1.626527932423466,
+  "note": "Exploratory probe only; production batch requires a separate identity/cache."
+}

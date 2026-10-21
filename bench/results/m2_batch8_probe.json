@@ -1,0 +1,57 @@
+{
+  "batch_size": 8,
+  "seconds": 30.15211149999959,
+  "windows": 10,
+  "predictions": [
+    {
+      "seconds": 23.405,
+      "text": "Chiều mấy, Linh trở về ngôi làng bên sông sau nhiều năm xa cách. Con đường đất vẫn chạy quanh những hàng tre, nhưng chiếc cầu gỗ cũ đã được thay bằng một cây cầu mới. Cô dừng lại trước căn nhà nhỏ của bà, đưa tay chạm vào cánh cửa quen thuộc. Trong bếp, nồi khoai đang tỏa hơi ấm, bà ngẩn lên. Mỉm cười như thế, cô chỉ vừa đi trở về, không ai nói gì trong một lúc lâu. Linh đặt chiếc túi xuống, ngồi bên bà và nghe tiếng mưa bắt đầu rơi trên mái ngói.",
+      "tokens": 185
+    },
+    {
+      "seconds": 27.075,
+      "text": "Bà kể rằng cây xoài sau vườn năm nay sai quả, đám trẻ hàng xóm thường đến xin hái rồi giúp bà quét sân. Linh nhớ ngày còn bé, mình cũng từng đứng dưới gốc cây ấy chở một trái xoài chính rụng vào lòng bàn tay. Khi mưa tạnh, hai bà cháu bước ra hiên, mùi đất ấm hòa với hương hoa nhại, bên kia sông những ô cửa lần lượt sáng đèn. Linh trợt hiểu rằng có những điều không cần tìm kiếm ở nơi xa. Chỉ cần trở về, ngồi xuống và lắng nghe, cô đã có thể tìm lại sự bình yên mà mình tưởng đã đánh mất.",
+      "tokens": 208
+    },
+    {
+      "seconds": 0.64,
+      "text": "Chào!",
+      "tokens": 3
+    },
+    {
+      "seconds": 0.56,
+      "text": "Ừ.",
+      "tokens": 3
+    },
+    {
+      "seconds": 1.2,
+      "text": "Rất vui gặp bạn.",
+      "tokens": 9
+    },
+    {
+      "seconds": 0.72,
+      "text": "Vì sao?",
+      "tokens": 4
+    },
+    {
+      "seconds": 2.64,
+      "text": "Nếu ngày mai trời mưa thì chúng ta sẽ làm gì?",
+      "tokens": 15
+    },
+    {
+      "seconds": 7.36,
+      "text": "Buổi sáng khi những tia nắng đầu tiên chiếu qua cửa sổ, bà mở ấm trà và gọi các cháu ra sân để cùng chăm sóc những chậu hoa vừa nở.",
+      "tokens": 58
+    },
+    {
+      "seconds": 7.2,
+      "text": "Mặc dù trời mưa khá lớn, các bạn học sinh vẫn đến thư viện đúng giờ, cùng nhau sắp xếp sách và chuẩn bị chương trình kể chuyện cho trẻ nhỏ.",
+      "tokens": 58
+    },
+    {
+      "seconds": 7.92,
+      "text": "Cô giáo đọc chậm từng câu, dừng lại ở những dấu hỏi và mời học sinh giải thích vì sao nhân vật trong câu chuyện lại đưa ra quyết định như vậy.",
+      "tokens": 55
+    }
+  ]
+}

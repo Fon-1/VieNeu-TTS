@@ -1,7 +1,6 @@
 """
 Phonemization module for VieNeu-TTS.
-Delegates all normalization and G2P logic to the sea-g2p library,
-which provides a unified, tested, and maintained Vietnamese G2P pipeline.
+Expands written Vietnamese expressions before delegating phonemization to SEA.
 """
 
 import functools
@@ -9,6 +8,7 @@ import logging
 import re
 from typing import Optional
 from sea_g2p import SEAPipeline, G2P, Normalizer, punc_norm
+from .normalize_vi import normalize_vietnamese
 
 logger = logging.getLogger("Vieneu.Phonemizer")
 
@@ -85,7 +85,7 @@ def _get_normalizer() -> Normalizer:
 @functools.lru_cache(maxsize=1024)
 def _phonemize_cached(text: str, punc_norm: bool = True) -> str:
     """Cached single-text phonemization (normalize + G2P), punc_norm bật mặc định."""
-    return _get_pipeline().run(text, punc_norm=punc_norm)
+    return _get_pipeline().run(normalize_vietnamese(text), punc_norm=punc_norm)
 
 
 def phonemize_text(text: str) -> str:
@@ -162,7 +162,7 @@ def phonemize_batch(
     else:
         # Full pipeline: normalize (punc_norm) then G2P (punc_norm)
         normalizer = _get_normalizer()
-        normalized = [normalizer.normalize(t, punc_norm=True) for t in texts]
+        normalized = [normalizer.normalize(normalize_vietnamese(t), punc_norm=True) for t in texts]
         return g2p.phonemize_batch(normalized, punc_norm=True, phoneme_dict=phoneme_dict)
 
 
@@ -222,6 +222,10 @@ def _normalized_sentences_by_para(
     """
     from vieneu_utils.core_utils import split_into_sentences
 
+    # Expand decimals/dates/abbreviations BEFORE scanning sentence punctuation.
+    # Keep quotes intact; SEA still runs after the sentence boundary scanner.
+    if not skip_normalize:
+        text = normalize_vietnamese(text)
     paragraphs = [p for p in RE_NEWLINE_SPLIT.split(text) if p.strip()]
     if not paragraphs:
         return []
