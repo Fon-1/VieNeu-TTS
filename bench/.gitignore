@@ -1,0 +1,8 @@
+.cache/
+.snapshots/
+results/**/audio/
+results/*/*
+!results/*/comparison_v2.json
+!results/*/comparison_v2.md
+*.log
+__pycache__/

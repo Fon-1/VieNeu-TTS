@@ -1,0 +1,38 @@
+[
+  {
+    "run": "baseline_turbo0",
+    "case": "long_sentence_01",
+    "audio_seconds": 6.88,
+    "waveform_padded_seconds": 30.0,
+    "tail_paddings": 0,
+    "text": "Buổi sáng, khi những tiên nắng đầu tiên chiếu qua ca sổ, ba mở ấm trà và gọi các cháu ra sân để cùng chăm sóc những trậu hoa vừa nở.",
+    "tokens": 58
+  },
+  {
+    "run": "baseline_turbo0",
+    "case": "short_01",
+    "audio_seconds": 0.56,
+    "waveform_padded_seconds": 30.0,
+    "tail_paddings": 0,
+    "text": "Chào.",
+    "tokens": 3
+  },
+  {
+    "run": "baseline_nano",
+    "case": "questions_01",
+    "audio_seconds": 0.76,
+    "waveform_padded_seconds": 30.0,
+    "tail_paddings": 0,
+    "text": "Vì sao?",
+    "tokens": 4
+  },
+  {
+    "run": "baseline_turbo0",
+    "case": "long_form_01",
+    "audio_seconds": 20.0,
+    "waveform_padded_seconds": 30.0,
+    "tail_paddings": 0,
+    "text": "Sáng thứ bảy, tôi rời thành phố để trở về thăm ngôi làng bên sông. Chuyến xe đi qua những cánh đồng vừa gặt, qua hàng cây đang thấy lá và những mái nhà nhỏ thấp thoáng phía xa. Tôi mở ca kính, hiếp một hơi thật sâu, và nhận ra mình đã lâu không được nghe tiếng chim rõ đến như vậy.  bên xe, mẹ đứng chờ với chiếc nón quen thuộc. Mẹ không hỏi tôi đã làm được bao nhiêu việc, chỉ cười rồi bảo.",
+    "tokens": 152
+  }
+]

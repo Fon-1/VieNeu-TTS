@@ -1,0 +1,61 @@
+{
+  "model": "E:\\VieNeu-TTS\\bench\\.cache\\huggingface\\hub\\models--Systran--faster-whisper-large-v3\\snapshots\\edaa852ec7e145841d8ffdb056a99866b5f0a478",
+  "device": "cuda",
+  "compute_type": "int8_float16",
+  "options": {
+    "language": "vi",
+    "task": "transcribe",
+    "beam_size": 1,
+    "best_of": 1,
+    "temperature": 0,
+    "condition_on_previous_text": false,
+    "vad_filter": false,
+    "without_timestamps": true,
+    "max_new_tokens": null,
+    "no_speech_threshold": 0.6,
+    "log_prob_threshold": -1.0,
+    "compression_ratio_threshold": 2.4
+  },
+  "cases": [
+    {
+      "run": "baseline_turbo0",
+      "case": "long_sentence_01",
+      "text": "Buổi sáng, khi những tiên nắng đầu tiên chiếu qua cửa sổ, ba mở ấm trà và gọi các cháu ra sân để cùng chăm sóc những trậu hoa vừa nở.",
+      "segments": [
+        {
+          "seconds": 6.88,
+          "text": "Buổi sáng, khi những tiên nắng đầu tiên chiếu qua cửa sổ, ba mở ấm trà và gọi các cháu ra sân để cùng chăm sóc những trậu hoa vừa nở.",
+          "tokens": 58
+        }
+      ],
+      "seconds": 5.5351978999970015
+    },
+    {
+      "run": "baseline_turbo0",
+      "case": "short_01",
+      "text": "Chào!",
+      "segments": [
+        {
+          "seconds": 0.56,
+          "text": "Chào!",
+          "tokens": 3
+        }
+      ],
+      "seconds": 0.6148050000010699
+    },
+    {
+      "run": "baseline_nano",
+      "case": "questions_01",
+      "text": "Vì sao?",
+      "segments": [
+        {
+          "seconds": 0.76,
+          "text": "Vì sao?",
+          "tokens": 4
+        }
+      ],
+      "seconds": 0.6423097000006237
+    }
+  ],
+  "tail_recovered": true
+}

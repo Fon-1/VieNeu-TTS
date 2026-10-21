@@ -1,0 +1,736 @@
+{
+  "schema": 1,
+  "language": "vi",
+  "author": "Astra",
+  "reference_policy": "Manual spoken references; NFC/case/punctuation only. Numeric ASR formatting remains visible.",
+  "long_form_target_seconds": 180,
+  "long_form_words": 559,
+  "cases": [
+    {
+      "id": "short_01",
+      "category": "short",
+      "text": "Chào.",
+      "reference": "Chào."
+    },
+    {
+      "id": "short_02",
+      "category": "short",
+      "text": "Vâng.",
+      "reference": "Vâng."
+    },
+    {
+      "id": "short_03",
+      "category": "short",
+      "text": "Được.",
+      "reference": "Được."
+    },
+    {
+      "id": "short_04",
+      "category": "short",
+      "text": "Không.",
+      "reference": "Không."
+    },
+    {
+      "id": "short_05",
+      "category": "short",
+      "text": "Ừ.",
+      "reference": "Ừ."
+    },
+    {
+      "id": "short_06",
+      "category": "short",
+      "text": "Xin chào.",
+      "reference": "Xin chào."
+    },
+    {
+      "id": "short_07",
+      "category": "short",
+      "text": "Cảm ơn.",
+      "reference": "Cảm ơn."
+    },
+    {
+      "id": "short_08",
+      "category": "short",
+      "text": "Tạm biệt.",
+      "reference": "Tạm biệt."
+    },
+    {
+      "id": "short_09",
+      "category": "short",
+      "text": "Xin lỗi.",
+      "reference": "Xin lỗi."
+    },
+    {
+      "id": "short_10",
+      "category": "short",
+      "text": "Đúng rồi.",
+      "reference": "Đúng rồi."
+    },
+    {
+      "id": "short_11",
+      "category": "short",
+      "text": "Chờ một chút.",
+      "reference": "Chờ một chút."
+    },
+    {
+      "id": "short_12",
+      "category": "short",
+      "text": "Mời bạn ngồi.",
+      "reference": "Mời bạn ngồi."
+    },
+    {
+      "id": "short_13",
+      "category": "short",
+      "text": "Tôi hiểu rồi.",
+      "reference": "Tôi hiểu rồi."
+    },
+    {
+      "id": "short_14",
+      "category": "short",
+      "text": "Chúc ngủ ngon.",
+      "reference": "Chúc ngủ ngon."
+    },
+    {
+      "id": "short_15",
+      "category": "short",
+      "text": "Rất vui gặp bạn.",
+      "reference": "Rất vui gặp bạn."
+    },
+    {
+      "id": "short_16",
+      "category": "short",
+      "text": "Hẹn gặp ngày mai.",
+      "reference": "Hẹn gặp ngày mai."
+    },
+    {
+      "id": "short_17",
+      "category": "short",
+      "text": "Hãy giữ bình tĩnh.",
+      "reference": "Hãy giữ bình tĩnh."
+    },
+    {
+      "id": "short_18",
+      "category": "short",
+      "text": "Đừng lo lắng nhé.",
+      "reference": "Đừng lo lắng nhé."
+    },
+    {
+      "id": "short_19",
+      "category": "short",
+      "text": "Cẩn thận.",
+      "reference": "Cẩn thận."
+    },
+    {
+      "id": "short_20",
+      "category": "short",
+      "text": "Thật tuyệt vời.",
+      "reference": "Thật tuyệt vời."
+    },
+    {
+      "id": "numbers_01",
+      "category": "numbers",
+      "text": "Hôm nay là ngày 21/10/2026.",
+      "reference": "Hôm nay là ngày hai mươi mốt tháng mười năm hai nghìn không trăm hai mươi sáu."
+    },
+    {
+      "id": "numbers_02",
+      "category": "numbers",
+      "text": "Hẹn gặp lúc 08:30 sáng.",
+      "reference": "Hẹn gặp lúc tám giờ ba mươi sáng."
+    },
+    {
+      "id": "numbers_03",
+      "category": "numbers",
+      "text": "Cuộc họp bắt đầu lúc 14 giờ 05 phút.",
+      "reference": "Cuộc họp bắt đầu lúc mười bốn giờ năm phút."
+    },
+    {
+      "id": "numbers_04",
+      "category": "numbers",
+      "text": "Giá vé là 120.000 đồng.",
+      "reference": "Giá vé là một trăm hai mươi nghìn đồng."
+    },
+    {
+      "id": "numbers_05",
+      "category": "numbers",
+      "text": "Tổng cộng 3.500.000 đồng.",
+      "reference": "Tổng cộng ba triệu năm trăm nghìn đồng."
+    },
+    {
+      "id": "numbers_06",
+      "category": "numbers",
+      "text": "Mức giảm giá là 15%.",
+      "reference": "Mức giảm giá là mười lăm phần trăm."
+    },
+    {
+      "id": "numbers_07",
+      "category": "numbers",
+      "text": "Nhiệt độ hôm nay là 32 độ C.",
+      "reference": "Nhiệt độ hôm nay là ba mươi hai độ xê."
+    },
+    {
+      "id": "numbers_08",
+      "category": "numbers",
+      "text": "Bé nặng 3,5 kilôgam.",
+      "reference": "Bé nặng ba phẩy năm kilôgam."
+    },
+    {
+      "id": "numbers_09",
+      "category": "numbers",
+      "text": "Khoảng cách là 2,75 kilômét.",
+      "reference": "Khoảng cách là hai phẩy bảy mươi lăm kilômét."
+    },
+    {
+      "id": "numbers_10",
+      "category": "numbers",
+      "text": "Tôi mua 12 quyển vở.",
+      "reference": "Tôi mua mười hai quyển vở."
+    },
+    {
+      "id": "numbers_11",
+      "category": "numbers",
+      "text": "Lớp học có 45 học sinh.",
+      "reference": "Lớp học có bốn mươi lăm học sinh."
+    },
+    {
+      "id": "numbers_12",
+      "category": "numbers",
+      "text": "Năm 2031 sẽ có lễ hội lớn.",
+      "reference": "Năm hai nghìn không trăm ba mươi mốt sẽ có lễ hội lớn."
+    },
+    {
+      "id": "numbers_13",
+      "category": "numbers",
+      "text": "Hạn đăng ký là 01/02/2027.",
+      "reference": "Hạn đăng ký là ngày một tháng hai năm hai nghìn không trăm hai mươi bảy."
+    },
+    {
+      "id": "numbers_14",
+      "category": "numbers",
+      "text": "Ngày 30/04 là ngày nghỉ.",
+      "reference": "Ngày ba mươi tháng tư là ngày nghỉ."
+    },
+    {
+      "id": "numbers_15",
+      "category": "numbers",
+      "text": "Tài khoản còn 0 đồng.",
+      "reference": "Tài khoản còn không đồng."
+    },
+    {
+      "id": "numbers_16",
+      "category": "numbers",
+      "text": "Tốc độ giới hạn là 60 kilômét một giờ.",
+      "reference": "Tốc độ giới hạn là sáu mươi kilômét một giờ."
+    },
+    {
+      "id": "numbers_17",
+      "category": "numbers",
+      "text": "Gói hàng gồm 101 sản phẩm.",
+      "reference": "Gói hàng gồm một trăm linh một sản phẩm."
+    },
+    {
+      "id": "numbers_18",
+      "category": "numbers",
+      "text": "Căn phòng rộng 25 mét vuông.",
+      "reference": "Căn phòng rộng hai mươi lăm mét vuông."
+    },
+    {
+      "id": "numbers_19",
+      "category": "numbers",
+      "text": "Nhiệt độ giảm xuống âm 5 độ.",
+      "reference": "Nhiệt độ giảm xuống âm năm độ."
+    },
+    {
+      "id": "numbers_20",
+      "category": "numbers",
+      "text": "Chuyến tàu số 28 đã tới.",
+      "reference": "Chuyến tàu số hai mươi tám đã tới."
+    },
+    {
+      "id": "abbreviations_01",
+      "category": "abbreviations",
+      "text": "TS. Nguyễn Văn An trình bày báo cáo.",
+      "reference": "Tiến sĩ Nguyễn Văn An trình bày báo cáo."
+    },
+    {
+      "id": "abbreviations_02",
+      "category": "abbreviations",
+      "text": "TP. Hồ Chí Minh có nhiều tuyến xe buýt.",
+      "reference": "Thành phố Hồ Chí Minh có nhiều tuyến xe buýt."
+    },
+    {
+      "id": "abbreviations_03",
+      "category": "abbreviations",
+      "text": "UBND thông báo lịch nghỉ.",
+      "reference": "Ủy ban nhân dân thông báo lịch nghỉ."
+    },
+    {
+      "id": "abbreviations_04",
+      "category": "abbreviations",
+      "text": "PGS. Trần Minh hướng dẫn nghiên cứu.",
+      "reference": "Phó giáo sư Trần Minh hướng dẫn nghiên cứu."
+    },
+    {
+      "id": "abbreviations_05",
+      "category": "abbreviations",
+      "text": "Bệnh viện tiếp nhận BHYT.",
+      "reference": "Bệnh viện tiếp nhận bảo hiểm y tế."
+    },
+    {
+      "id": "abbreviations_06",
+      "category": "abbreviations",
+      "text": "Chúng tôi cần kiểm tra mã sản phẩm trước khi giao hàng.",
+      "reference": "Chúng tôi cần kiểm tra mã sản phẩm trước khi giao hàng."
+    },
+    {
+      "id": "abbreviations_07",
+      "category": "abbreviations",
+      "text": "Mã bưu chính phải được ghi rõ trên phong bì.",
+      "reference": "Mã bưu chính phải được ghi rõ trên phong bì."
+    },
+    {
+      "id": "abbreviations_08",
+      "category": "abbreviations",
+      "text": "Ngân hàng yêu cầu xác minh danh tính khách hàng.",
+      "reference": "Ngân hàng yêu cầu xác minh danh tính khách hàng."
+    },
+    {
+      "id": "abbreviations_09",
+      "category": "abbreviations",
+      "text": "Trường trung học phổ thông tổ chức ngày hội hướng nghiệp.",
+      "reference": "Trường trung học phổ thông tổ chức ngày hội hướng nghiệp."
+    },
+    {
+      "id": "abbreviations_10",
+      "category": "abbreviations",
+      "text": "Công ty trách nhiệm hữu hạn vừa mở thêm chi nhánh.",
+      "reference": "Công ty trách nhiệm hữu hạn vừa mở thêm chi nhánh."
+    },
+    {
+      "id": "abbreviations_11",
+      "category": "abbreviations",
+      "text": "Tổng sản phẩm trong nước tăng so với cùng kỳ.",
+      "reference": "Tổng sản phẩm trong nước tăng so với cùng kỳ."
+    },
+    {
+      "id": "abbreviations_12",
+      "category": "abbreviations",
+      "text": "Thông tin căn cước công dân cần được bảo mật.",
+      "reference": "Thông tin căn cước công dân cần được bảo mật."
+    },
+    {
+      "id": "abbreviations_13",
+      "category": "abbreviations",
+      "text": "Hợp tác xã hỗ trợ người dân bán nông sản.",
+      "reference": "Hợp tác xã hỗ trợ người dân bán nông sản."
+    },
+    {
+      "id": "abbreviations_14",
+      "category": "abbreviations",
+      "text": "Ủy ban nhân dân phường tiếp nhận hồ sơ trực tuyến.",
+      "reference": "Ủy ban nhân dân phường tiếp nhận hồ sơ trực tuyến."
+    },
+    {
+      "id": "abbreviations_15",
+      "category": "abbreviations",
+      "text": "Bộ giáo dục và đào tạo công bố lịch thi.",
+      "reference": "Bộ giáo dục và đào tạo công bố lịch thi."
+    },
+    {
+      "id": "abbreviations_16",
+      "category": "abbreviations",
+      "text": "Bác sĩ yêu cầu kiểm tra huyết áp định kỳ.",
+      "reference": "Bác sĩ yêu cầu kiểm tra huyết áp định kỳ."
+    },
+    {
+      "id": "abbreviations_17",
+      "category": "abbreviations",
+      "text": "Kỹ sư phụ trách hệ thống điện của tòa nhà.",
+      "reference": "Kỹ sư phụ trách hệ thống điện của tòa nhà."
+    },
+    {
+      "id": "abbreviations_18",
+      "category": "abbreviations",
+      "text": "Thạc sĩ phụ trách chương trình đào tạo mới.",
+      "reference": "Thạc sĩ phụ trách chương trình đào tạo mới."
+    },
+    {
+      "id": "abbreviations_19",
+      "category": "abbreviations",
+      "text": "Giáo sư giải thích kết quả thí nghiệm.",
+      "reference": "Giáo sư giải thích kết quả thí nghiệm."
+    },
+    {
+      "id": "abbreviations_20",
+      "category": "abbreviations",
+      "text": "Đại học quốc gia mở rộng chương trình học bổng.",
+      "reference": "Đại học quốc gia mở rộng chương trình học bổng."
+    },
+    {
+      "id": "mixed_01",
+      "category": "mixed",
+      "text": "Tôi vừa cập nhật Windows trên laptop.",
+      "reference": "Tôi vừa cập nhật Windows trên laptop."
+    },
+    {
+      "id": "mixed_02",
+      "category": "mixed",
+      "text": "Bạn hãy mở Microsoft Excel để xem bảng tính.",
+      "reference": "Bạn hãy mở Microsoft Excel để xem bảng tính."
+    },
+    {
+      "id": "mixed_03",
+      "category": "mixed",
+      "text": "Chúng tôi dùng Python để xử lý dữ liệu.",
+      "reference": "Chúng tôi dùng Python để xử lý dữ liệu."
+    },
+    {
+      "id": "mixed_04",
+      "category": "mixed",
+      "text": "Tôi đã gửi email cho khách hàng.",
+      "reference": "Tôi đã gửi email cho khách hàng."
+    },
+    {
+      "id": "mixed_05",
+      "category": "mixed",
+      "text": "Hãy kiểm tra kết nối Bluetooth.",
+      "reference": "Hãy kiểm tra kết nối Bluetooth."
+    },
+    {
+      "id": "mixed_06",
+      "category": "mixed",
+      "text": "Bạn cần đăng nhập tài khoản Google.",
+      "reference": "Bạn cần đăng nhập tài khoản Google."
+    },
+    {
+      "id": "mixed_07",
+      "category": "mixed",
+      "text": "Ứng dụng này hỗ trợ tiếng Việt và English.",
+      "reference": "Ứng dụng này hỗ trợ tiếng Việt và English."
+    },
+    {
+      "id": "mixed_08",
+      "category": "mixed",
+      "text": "Mời bạn tham gia workshop cuối tuần.",
+      "reference": "Mời bạn tham gia workshop cuối tuần."
+    },
+    {
+      "id": "mixed_09",
+      "category": "mixed",
+      "text": "Tôi sẽ đặt một ly coffee không đường.",
+      "reference": "Tôi sẽ đặt một ly coffee không đường."
+    },
+    {
+      "id": "mixed_10",
+      "category": "mixed",
+      "text": "Nhóm thiết kế đang thảo luận về feedback.",
+      "reference": "Nhóm thiết kế đang thảo luận về feedback."
+    },
+    {
+      "id": "mixed_11",
+      "category": "mixed",
+      "text": "Video này có phụ đề tiếng Việt.",
+      "reference": "Video này có phụ đề tiếng Việt."
+    },
+    {
+      "id": "mixed_12",
+      "category": "mixed",
+      "text": "Hãy nhấn nút download để tải báo cáo.",
+      "reference": "Hãy nhấn nút download để tải báo cáo."
+    },
+    {
+      "id": "mixed_13",
+      "category": "mixed",
+      "text": "Phiên bản beta vẫn đang được kiểm thử.",
+      "reference": "Phiên bản beta vẫn đang được kiểm thử."
+    },
+    {
+      "id": "mixed_14",
+      "category": "mixed",
+      "text": "Tôi cần reset mật khẩu trước cuộc họp.",
+      "reference": "Tôi cần reset mật khẩu trước cuộc họp."
+    },
+    {
+      "id": "mixed_15",
+      "category": "mixed",
+      "text": "Dự án sử dụng GitHub để quản lý mã nguồn.",
+      "reference": "Dự án sử dụng GitHub để quản lý mã nguồn."
+    },
+    {
+      "id": "mixed_16",
+      "category": "mixed",
+      "text": "Welcome to Việt Nam, chúc bạn có chuyến đi vui vẻ.",
+      "reference": "Welcome to Việt Nam, chúc bạn có chuyến đi vui vẻ."
+    },
+    {
+      "id": "mixed_17",
+      "category": "mixed",
+      "text": "Thank you, hẹn gặp bạn vào ngày mai.",
+      "reference": "Thank you, hẹn gặp bạn vào ngày mai."
+    },
+    {
+      "id": "mixed_18",
+      "category": "mixed",
+      "text": "Chúng tôi sẽ review bản demo vào chiều nay.",
+      "reference": "Chúng tôi sẽ review bản demo vào chiều nay."
+    },
+    {
+      "id": "mixed_19",
+      "category": "mixed",
+      "text": "Thông báo notification xuất hiện trên màn hình.",
+      "reference": "Thông báo notification xuất hiện trên màn hình."
+    },
+    {
+      "id": "mixed_20",
+      "category": "mixed",
+      "text": "Bạn có thể nghe podcast khi đi bộ.",
+      "reference": "Bạn có thể nghe podcast khi đi bộ."
+    },
+    {
+      "id": "questions_01",
+      "category": "questions",
+      "text": "Vì sao?",
+      "reference": "Vì sao?"
+    },
+    {
+      "id": "questions_02",
+      "category": "questions",
+      "text": "Thế à?",
+      "reference": "Thế à?"
+    },
+    {
+      "id": "questions_03",
+      "category": "questions",
+      "text": "Ai đó?",
+      "reference": "Ai đó?"
+    },
+    {
+      "id": "questions_04",
+      "category": "questions",
+      "text": "Đúng không?",
+      "reference": "Đúng không?"
+    },
+    {
+      "id": "questions_05",
+      "category": "questions",
+      "text": "Bạn khỏe không?",
+      "reference": "Bạn khỏe không?"
+    },
+    {
+      "id": "questions_06",
+      "category": "questions",
+      "text": "Bạn tên gì?",
+      "reference": "Bạn tên gì?"
+    },
+    {
+      "id": "questions_07",
+      "category": "questions",
+      "text": "Mấy giờ rồi?",
+      "reference": "Mấy giờ rồi?"
+    },
+    {
+      "id": "questions_08",
+      "category": "questions",
+      "text": "Có được không?",
+      "reference": "Có được không?"
+    },
+    {
+      "id": "questions_09",
+      "category": "questions",
+      "text": "Đi đâu vậy?",
+      "reference": "Đi đâu vậy?"
+    },
+    {
+      "id": "questions_10",
+      "category": "questions",
+      "text": "Bạn đã ăn sáng chưa?",
+      "reference": "Bạn đã ăn sáng chưa?"
+    },
+    {
+      "id": "questions_11",
+      "category": "questions",
+      "text": "Tại sao trời lại mưa?",
+      "reference": "Tại sao trời lại mưa?"
+    },
+    {
+      "id": "questions_12",
+      "category": "questions",
+      "text": "Bao giờ chuyến tàu tới?",
+      "reference": "Bao giờ chuyến tàu tới?"
+    },
+    {
+      "id": "questions_13",
+      "category": "questions",
+      "text": "Chúng ta nên bắt đầu từ đâu?",
+      "reference": "Chúng ta nên bắt đầu từ đâu?"
+    },
+    {
+      "id": "questions_14",
+      "category": "questions",
+      "text": "Bạn có thể giải thích rõ hơn không?",
+      "reference": "Bạn có thể giải thích rõ hơn không?"
+    },
+    {
+      "id": "questions_15",
+      "category": "questions",
+      "text": "Nếu ngày mai trời mưa thì chúng ta sẽ làm gì?",
+      "reference": "Nếu ngày mai trời mưa thì chúng ta sẽ làm gì?"
+    },
+    {
+      "id": "questions_16",
+      "category": "questions",
+      "text": "Bạn muốn uống trà, cà phê, hay một cốc nước lọc?",
+      "reference": "Bạn muốn uống trà, cà phê, hay một cốc nước lọc?"
+    },
+    {
+      "id": "questions_17",
+      "category": "questions",
+      "text": "Cô ấy hỏi: \"Bạn đã sẵn sàng chưa?\", rồi nhìn cả lớp.",
+      "reference": "Cô ấy hỏi: \"Bạn đã sẵn sàng chưa?\", rồi nhìn cả lớp."
+    },
+    {
+      "id": "questions_18",
+      "category": "questions",
+      "text": "Thật sao! Tôi không ngờ điều đó lại xảy ra.",
+      "reference": "Thật sao! Tôi không ngờ điều đó lại xảy ra."
+    },
+    {
+      "id": "questions_19",
+      "category": "questions",
+      "text": "Đừng chạy! Phía trước đang có xe đi tới.",
+      "reference": "Đừng chạy! Phía trước đang có xe đi tới."
+    },
+    {
+      "id": "questions_20",
+      "category": "questions",
+      "text": "Anh nói vậy, nhưng liệu mọi người có đồng ý không?",
+      "reference": "Anh nói vậy, nhưng liệu mọi người có đồng ý không?"
+    },
+    {
+      "id": "long_sentence_01",
+      "category": "long_sentence",
+      "text": "Buổi sáng, khi những tia nắng đầu tiên chiếu qua cửa sổ, bà mở ấm trà và gọi các cháu ra sân để cùng chăm sóc những chậu hoa vừa nở.",
+      "reference": "Buổi sáng, khi những tia nắng đầu tiên chiếu qua cửa sổ, bà mở ấm trà và gọi các cháu ra sân để cùng chăm sóc những chậu hoa vừa nở."
+    },
+    {
+      "id": "long_sentence_02",
+      "category": "long_sentence",
+      "text": "Chúng tôi đi qua con đường nhỏ ven sông, nhìn thấy những chiếc thuyền đang trở về bến và nghe tiếng người mua bán vang lên giữa làn gió mát.",
+      "reference": "Chúng tôi đi qua con đường nhỏ ven sông, nhìn thấy những chiếc thuyền đang trở về bến và nghe tiếng người mua bán vang lên giữa làn gió mát."
+    },
+    {
+      "id": "long_sentence_03",
+      "category": "long_sentence",
+      "text": "Nếu muốn xây dựng một hệ thống đáng tin cậy, nhóm kỹ sư cần kiểm tra từng thay đổi, ghi lại kết quả và thảo luận những giới hạn trước khi phát hành.",
+      "reference": "Nếu muốn xây dựng một hệ thống đáng tin cậy, nhóm kỹ sư cần kiểm tra từng thay đổi, ghi lại kết quả và thảo luận những giới hạn trước khi phát hành."
+    },
+    {
+      "id": "long_sentence_04",
+      "category": "long_sentence",
+      "text": "Sau khi đọc xong bản báo cáo, người phụ trách đề nghị bổ sung ví dụ thực tế để mọi thành viên trong nhóm có thể hiểu rõ nguyên nhân của vấn đề.",
+      "reference": "Sau khi đọc xong bản báo cáo, người phụ trách đề nghị bổ sung ví dụ thực tế để mọi thành viên trong nhóm có thể hiểu rõ nguyên nhân của vấn đề."
+    },
+    {
+      "id": "long_sentence_05",
+      "category": "long_sentence",
+      "text": "Mặc dù trời mưa khá lớn, các bạn học sinh vẫn đến thư viện đúng giờ, cùng nhau sắp xếp sách và chuẩn bị chương trình kể chuyện cho trẻ nhỏ.",
+      "reference": "Mặc dù trời mưa khá lớn, các bạn học sinh vẫn đến thư viện đúng giờ, cùng nhau sắp xếp sách và chuẩn bị chương trình kể chuyện cho trẻ nhỏ."
+    },
+    {
+      "id": "long_sentence_06",
+      "category": "long_sentence",
+      "text": "Trước khi lên đường, bạn nên kiểm tra hành lý, giấy tờ tùy thân, lịch trình của chuyến xe và số điện thoại liên hệ trong trường hợp cần giúp đỡ.",
+      "reference": "Trước khi lên đường, bạn nên kiểm tra hành lý, giấy tờ tùy thân, lịch trình của chuyến xe và số điện thoại liên hệ trong trường hợp cần giúp đỡ."
+    },
+    {
+      "id": "long_sentence_07",
+      "category": "long_sentence",
+      "text": "Khi những người thợ hoàn thành cây cầu mới, người dân hai bên bờ sông đã tổ chức một buổi gặp mặt giản dị để cảm ơn những đóng góp của cộng đồng.",
+      "reference": "Khi những người thợ hoàn thành cây cầu mới, người dân hai bên bờ sông đã tổ chức một buổi gặp mặt giản dị để cảm ơn những đóng góp của cộng đồng."
+    },
+    {
+      "id": "long_sentence_08",
+      "category": "long_sentence",
+      "text": "Tôi muốn dành thêm thời gian cho gia đình nhưng cũng cần hoàn thành công việc đúng hạn nên đã sắp xếp lại lịch sinh hoạt để có những buổi tối thật yên tĩnh.",
+      "reference": "Tôi muốn dành thêm thời gian cho gia đình nhưng cũng cần hoàn thành công việc đúng hạn nên đã sắp xếp lại lịch sinh hoạt để có những buổi tối thật yên tĩnh."
+    },
+    {
+      "id": "long_sentence_09",
+      "category": "long_sentence",
+      "text": "Một cuốn sách hay không chỉ cung cấp kiến thức mà còn khơi gợi những câu hỏi mới, giúp người đọc nhìn sự việc từ nhiều góc độ khác nhau.",
+      "reference": "Một cuốn sách hay không chỉ cung cấp kiến thức mà còn khơi gợi những câu hỏi mới, giúp người đọc nhìn sự việc từ nhiều góc độ khác nhau."
+    },
+    {
+      "id": "long_sentence_10",
+      "category": "long_sentence",
+      "text": "Để tiết kiệm nước, mỗi gia đình có thể kiểm tra đường ống, sửa các vòi bị rò rỉ và tận dụng nước đã dùng phù hợp cho việc tưới cây.",
+      "reference": "Để tiết kiệm nước, mỗi gia đình có thể kiểm tra đường ống, sửa các vòi bị rò rỉ và tận dụng nước đã dùng phù hợp cho việc tưới cây."
+    },
+    {
+      "id": "long_sentence_11",
+      "category": "long_sentence",
+      "text": "Trong buổi họp, chúng tôi thống nhất rằng chất lượng của sản phẩm phải được đánh giá bằng trải nghiệm thực tế, chứ không chỉ dựa vào một con số đẹp.",
+      "reference": "Trong buổi họp, chúng tôi thống nhất rằng chất lượng của sản phẩm phải được đánh giá bằng trải nghiệm thực tế, chứ không chỉ dựa vào một con số đẹp."
+    },
+    {
+      "id": "long_sentence_12",
+      "category": "long_sentence",
+      "text": "Người hướng dẫn nhắc cả nhóm đi chậm, giữ khoảng cách an toàn và không để lại rác trên đường mòn dẫn tới khu rừng phía sau ngọn đồi.",
+      "reference": "Người hướng dẫn nhắc cả nhóm đi chậm, giữ khoảng cách an toàn và không để lại rác trên đường mòn dẫn tới khu rừng phía sau ngọn đồi."
+    },
+    {
+      "id": "long_sentence_13",
+      "category": "long_sentence",
+      "text": "Sau nhiều lần thử nghiệm, đội nghiên cứu nhận ra rằng một thay đổi nhỏ trong cách chuẩn bị dữ liệu có thể ảnh hưởng lớn đến kết quả cuối cùng.",
+      "reference": "Sau nhiều lần thử nghiệm, đội nghiên cứu nhận ra rằng một thay đổi nhỏ trong cách chuẩn bị dữ liệu có thể ảnh hưởng lớn đến kết quả cuối cùng."
+    },
+    {
+      "id": "long_sentence_14",
+      "category": "long_sentence",
+      "text": "Nếu một người dùng gặp khó khăn khi thao tác, ứng dụng nên đưa ra hướng dẫn rõ ràng và cho phép họ tiếp tục công việc mà không mất dữ liệu.",
+      "reference": "Nếu một người dùng gặp khó khăn khi thao tác, ứng dụng nên đưa ra hướng dẫn rõ ràng và cho phép họ tiếp tục công việc mà không mất dữ liệu."
+    },
+    {
+      "id": "long_sentence_15",
+      "category": "long_sentence",
+      "text": "Cô giáo đọc chậm từng câu, dừng lại ở những dấu hỏi và mời học sinh giải thích vì sao nhân vật trong câu chuyện lại đưa ra quyết định như vậy.",
+      "reference": "Cô giáo đọc chậm từng câu, dừng lại ở những dấu hỏi và mời học sinh giải thích vì sao nhân vật trong câu chuyện lại đưa ra quyết định như vậy."
+    },
+    {
+      "id": "long_sentence_16",
+      "category": "long_sentence",
+      "text": "Khu chợ buổi chiều có đủ màu sắc và âm thanh, từ những bó rau xanh, rổ trái cây chín đến tiếng gọi nhau thân thuộc của người bán và người mua.",
+      "reference": "Khu chợ buổi chiều có đủ màu sắc và âm thanh, từ những bó rau xanh, rổ trái cây chín đến tiếng gọi nhau thân thuộc của người bán và người mua."
+    },
+    {
+      "id": "long_sentence_17",
+      "category": "long_sentence",
+      "text": "Chúng ta cần lắng nghe ý kiến khác biệt, kiểm tra bằng chứng một cách cẩn thận và sẵn sàng thay đổi quan điểm khi có thông tin đáng tin cậy hơn.",
+      "reference": "Chúng ta cần lắng nghe ý kiến khác biệt, kiểm tra bằng chứng một cách cẩn thận và sẵn sàng thay đổi quan điểm khi có thông tin đáng tin cậy hơn."
+    },
+    {
+      "id": "long_sentence_18",
+      "category": "long_sentence",
+      "text": "Bản hướng dẫn mới được viết bằng ngôn ngữ đơn giản để cả người chưa từng sử dụng máy tính cũng có thể thực hiện từng bước mà không phải đoán.",
+      "reference": "Bản hướng dẫn mới được viết bằng ngôn ngữ đơn giản để cả người chưa từng sử dụng máy tính cũng có thể thực hiện từng bước mà không phải đoán."
+    },
+    {
+      "id": "long_sentence_19",
+      "category": "long_sentence",
+      "text": "Anh dừng lại trước cổng trường cũ, nhìn hàng cây đã lớn hơn nhiều và nhớ tới những buổi chiều cùng bạn bè chơi đùa trên khoảng sân đầy nắng.",
+      "reference": "Anh dừng lại trước cổng trường cũ, nhìn hàng cây đã lớn hơn nhiều và nhớ tới những buổi chiều cùng bạn bè chơi đùa trên khoảng sân đầy nắng."
+    },
+    {
+      "id": "long_sentence_20",
+      "category": "long_sentence",
+      "text": "Khi công việc kết thúc, cả nhóm cùng xem lại những gì đã làm, ghi nhận các lỗi còn tồn tại và chuẩn bị một kế hoạch cụ thể cho ngày tiếp theo.",
+      "reference": "Khi công việc kết thúc, cả nhóm cùng xem lại những gì đã làm, ghi nhận các lỗi còn tồn tại và chuẩn bị một kế hoạch cụ thể cho ngày tiếp theo."
+    },
+    {
+      "id": "long_form_01",
+      "category": "long_form",
+      "text": "Sáng thứ bảy, tôi rời thành phố để trở về thăm ngôi làng bên sông. Chuyến xe đi qua những cánh đồng vừa gặt, qua hàng cây đang thay lá và những mái nhà nhỏ thấp thoáng phía xa. Tôi mở cửa kính, hít một hơi thật sâu và nhận ra mình đã lâu không được nghe tiếng chim rõ đến như vậy. Ở bến xe, mẹ đứng chờ với chiếc nón quen thuộc. Mẹ không hỏi tôi đã làm được bao nhiêu việc, chỉ cười rồi bảo: về nhà ăn cơm đã con.\n\nCon đường dẫn vào làng vẫn nhỏ, nhưng hai bên đã có thêm nhiều luống hoa. Trước sân nhà, cha đang sửa lại chiếc bàn gỗ. Thấy tôi bước vào, cha đặt dụng cụ xuống và chỉ về phía vườn. Cây khế con trồng năm trước đã ra quả rồi, cha nói. Tôi đi vòng qua hiên, chạm nhẹ vào những chiếc lá còn đọng nước. Có những thay đổi rất chậm, đến mức chỉ khi trở về sau một thời gian dài, ta mới nhận ra chúng đã lớn lên cùng năm tháng.\n\nBữa cơm trưa có rau trong vườn, cá kho và một bát canh nóng. Cả nhà kể những chuyện rất bình thường: hàng xóm vừa có cháu, trường học được sửa mái, cây cầu cuối làng sắp hoàn thành. Tôi kể về công việc, về những buổi họp và những lần phải làm lại một bản thiết kế. Mẹ lắng nghe rồi hỏi: con có còn thời gian nghỉ ngơi không? Câu hỏi ấy đơn giản, nhưng tôi đã im lặng một lúc trước khi trả lời.\n\nBuổi chiều, tôi cùng cha đi dọc bờ sông. Nước chảy chậm dưới ánh nắng, phản chiếu những đám mây trắng. Một nhóm trẻ đang thả diều trên bãi đất rộng. Các em chạy, cười và gọi nhau mỗi khi cánh diều nghiêng xuống. Cha bảo rằng ngày nhỏ tôi cũng từng đứng ở đó, kiên nhẫn buộc lại sợi dây sau mỗi lần thất bại. Tôi bật cười. Có lẽ sự kiên nhẫn không phải điều gì mới, chỉ là đôi khi tôi đã quên mang theo nó vào cuộc sống của mình.\n\nTrên đường về, chúng tôi gặp bác thợ mộc đang đóng cửa xưởng. Bác hỏi tôi có định ở lại đến tối không. Tôi nói rằng chuyến xe cuối vẫn còn sớm, nhưng lần này tôi muốn chậm lại một chút. Bác gật đầu, kể chuyện chiếc ghế vừa sửa xong cho thư viện của làng. Một món đồ cũ, nếu được chăm sóc đúng cách, vẫn có thể phục vụ thêm rất lâu. Tôi nghĩ điều đó cũng đúng với những mối quan hệ mà chúng ta thường xem là luôn sẵn có.\n\nKhi trời tối, cả nhà ngồi ngoài hiên uống trà. Không ai vội mở điện thoại. Chúng tôi nghe tiếng côn trùng trong vườn, tiếng nước chảy dưới mương và tiếng xe xa dần trên đường lớn. Tôi hỏi cha mẹ có muốn lên thành phố chơi một chuyến không. Mẹ nói có chứ, nhưng trước hết con hãy trở về thường xuyên hơn. Tôi nhìn ánh đèn hắt lên những gương mặt quen thuộc và hiểu rằng đôi khi, một lời hẹn giản dị cũng có thể trở thành điều quan trọng nhất trong ngày.",
+      "reference": "Sáng thứ bảy, tôi rời thành phố để trở về thăm ngôi làng bên sông. Chuyến xe đi qua những cánh đồng vừa gặt, qua hàng cây đang thay lá và những mái nhà nhỏ thấp thoáng phía xa. Tôi mở cửa kính, hít một hơi thật sâu và nhận ra mình đã lâu không được nghe tiếng chim rõ đến như vậy. Ở bến xe, mẹ đứng chờ với chiếc nón quen thuộc. Mẹ không hỏi tôi đã làm được bao nhiêu việc, chỉ cười rồi bảo: về nhà ăn cơm đã con.\n\nCon đường dẫn vào làng vẫn nhỏ, nhưng hai bên đã có thêm nhiều luống hoa. Trước sân nhà, cha đang sửa lại chiếc bàn gỗ. Thấy tôi bước vào, cha đặt dụng cụ xuống và chỉ về phía vườn. Cây khế con trồng năm trước đã ra quả rồi, cha nói. Tôi đi vòng qua hiên, chạm nhẹ vào những chiếc lá còn đọng nước. Có những thay đổi rất chậm, đến mức chỉ khi trở về sau một thời gian dài, ta mới nhận ra chúng đã lớn lên cùng năm tháng.\n\nBữa cơm trưa có rau trong vườn, cá kho và một bát canh nóng. Cả nhà kể những chuyện rất bình thường: hàng xóm vừa có cháu, trường học được sửa mái, cây cầu cuối làng sắp hoàn thành. Tôi kể về công việc, về những buổi họp và những lần phải làm lại một bản thiết kế. Mẹ lắng nghe rồi hỏi: con có còn thời gian nghỉ ngơi không? Câu hỏi ấy đơn giản, nhưng tôi đã im lặng một lúc trước khi trả lời.\n\nBuổi chiều, tôi cùng cha đi dọc bờ sông. Nước chảy chậm dưới ánh nắng, phản chiếu những đám mây trắng. Một nhóm trẻ đang thả diều trên bãi đất rộng. Các em chạy, cười và gọi nhau mỗi khi cánh diều nghiêng xuống. Cha bảo rằng ngày nhỏ tôi cũng từng đứng ở đó, kiên nhẫn buộc lại sợi dây sau mỗi lần thất bại. Tôi bật cười. Có lẽ sự kiên nhẫn không phải điều gì mới, chỉ là đôi khi tôi đã quên mang theo nó vào cuộc sống của mình.\n\nTrên đường về, chúng tôi gặp bác thợ mộc đang đóng cửa xưởng. Bác hỏi tôi có định ở lại đến tối không. Tôi nói rằng chuyến xe cuối vẫn còn sớm, nhưng lần này tôi muốn chậm lại một chút. Bác gật đầu, kể chuyện chiếc ghế vừa sửa xong cho thư viện của làng. Một món đồ cũ, nếu được chăm sóc đúng cách, vẫn có thể phục vụ thêm rất lâu. Tôi nghĩ điều đó cũng đúng với những mối quan hệ mà chúng ta thường xem là luôn sẵn có.\n\nKhi trời tối, cả nhà ngồi ngoài hiên uống trà. Không ai vội mở điện thoại. Chúng tôi nghe tiếng côn trùng trong vườn, tiếng nước chảy dưới mương và tiếng xe xa dần trên đường lớn. Tôi hỏi cha mẹ có muốn lên thành phố chơi một chuyến không. Mẹ nói có chứ, nhưng trước hết con hãy trở về thường xuyên hơn. Tôi nhìn ánh đèn hắt lên những gương mặt quen thuộc và hiểu rằng đôi khi, một lời hẹn giản dị cũng có thể trở thành điều quan trọng nhất trong ngày."
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+{
+  "deltas": [
+    {
+      "group": "main",
+      "before": "baseline_turbo0",
+      "after": "m1_turbo",
+      "rtf_percent": -16.842007786425995,
+      "cer_percentage_points": -0.036153289949385214,
+      "ttfa_p50_percent": 4.009807463740733
+    },
+    {
+      "group": "main",
+      "before": "baseline_nano",
+      "after": "m1_nano",
+      "rtf_percent": -9.656208708218294,
+      "cer_percentage_points": 0.036153289949385214,
+      "ttfa_p50_percent": -17.21469027025525
+    },
+    {
+      "group": "long180",
+      "before": "baseline_turbo0",
+      "after": "m1_turbo",
+      "rtf_percent": -12.50401180982027,
+      "cer_percentage_points": 0.0,
+      "ttfa_p50_percent": -19.780926340036398
+    },
+    {
+      "group": "long180",
+      "before": "baseline_nano",
+      "after": "m1_nano",
+      "rtf_percent": -8.456759278471527,
+      "cer_percentage_points": 0.0,
+      "ttfa_p50_percent": -7.934711741586797
+    }
+  ],
+  "non_numeric": [
+    {
+      "run": "baseline_turbo8",
+      "cer": 0.023438540418164868
+    },
+    {
+      "run": "baseline_turbo0",
+      "cer": 0.025036622719403382
+    },
+    {
+      "run": "baseline_nano",
+      "cer": 0.013317352510320948
+    },
+    {
+      "run": "m1_turbo",
+      "cer": 0.024637102144093755
+    },
+    {
+      "run": "m1_nano",
+      "cer": 0.013716873085630577
+    }
+  ],
+  "numeric_example": {
+    "text": "Hôm nay là ngày 21/10/2026.",
+    "reference": "Hôm nay là ngày hai mươi mốt tháng mười năm hai nghìn không trăm hai mươi sáu.",
+    "asr": {
+      "text": "Hôm nay là ngày 21 tháng 10 năm 2026.",
+      "characters": {
+        "errors": 49,
+        "substitutions": 8,
+        "deletions": 41,
+        "insertions": 0,
+        "reference_length": 77,
+        "rate": 0.6363636363636364
+      },
+      "words": {
+        "errors": 11,
+        "substitutions": 3,
+        "deletions": 8,
+        "insertions": 0,
+        "reference_length": 17,
+        "rate": 0.6470588235294118
+      },
+      "raw_source_score": {
+        "characters": {
+          "errors": 10,
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 10,
+          "reference_length": 26,
+          "rate": 0.38461538461538464
+        },
+        "words": {
+          "errors": 2,
+          "substitutions": 0,
+          "deletions": 0,
+          "insertions": 2,
+          "reference_length": 7,
+          "rate": 0.2857142857142857
+        }
+      }
+    }
+  },
+  "supplementary_weights_and_voices_match": true
+}
