@@ -99,7 +99,7 @@ def main():
 
             for i, chunk in enumerate(chunks):
                 sub_wav = os.path.join(OUTPUT_DIR, f"{name}_sub_{i}.wav")
-                audio = tts_model.infer(chunk, voice_id=VOICE_ID)
+                audio = tts_model.infer(chunk, voice=VOICE_ID)
                 if hasattr(audio, "tobytes"):
                     _save_numpy_wav(audio, sub_wav, sample_rate=48000)
                 else:

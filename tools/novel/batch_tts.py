@@ -73,7 +73,7 @@ def process_file(tts, txt_path: str, out_path: str):
 
     for i, chunk in enumerate(chunks):
         tmp_path = out_path.replace(".wav", f"_chunk{i}.wav")
-        audio = tts.infer(chunk, voice_id=VOICE_ID)
+        audio = tts.infer(chunk, voice=VOICE_ID)
         import gc; gc.collect()
         # SDK trả về numpy array hoặc bytes
         if hasattr(audio, "tobytes"):
