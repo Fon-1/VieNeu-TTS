@@ -135,11 +135,12 @@ uv run python finetune/merge_lora.py \
 5. CER cùng normalizer; câu ngắn báo riêng. Kiểm tra lặp/bịa tiếng, mất chữ, EOS,
    thời lượng, chuyển đoạn, cue 1..3 và đường Nano bỏ tag mới.
 
-## Chưa có export ONNX
+## Export ONNX và đo drift (E2)
 
-`merge_lora.py` chỉ tạo checkpoint **PyTorch safetensors**, không phải backbone ONNX.
-Còn thiếu export prefill/decode_step/acoustic_cached, shared weights, heads/embeddings
-(phải chứa delta đã merge), config/tokenizer tương ứng, rồi đối chiếu fp32/quantization.
-Sao chép speaker_encoder.onnx hoặc denoiser.onnx không chuyển đổi LoRA.
-Không dùng checkpoint vừa merge trực tiếp trong runtime CPU và không tuyên bố đã
-huấn luyện/triển khai cảm xúc chỉ vì các tag mới đã được nhận diện.
+`merge_lora.py` vẫn chỉ tạo checkpoint **PyTorch safetensors**, không phải backbone
+ONNX. Dùng `tools/emotion/export_onnx.py` để merge adapter/token delta và xuất đủ
+prefill/decode_step/acoustic_cached, shared weights, heads/embeddings, config/tokenizer,
+kèm kiểm tra parity fp32 và lượng tử hóa int8 nếu yêu cầu.
+Xem [EMOTION_E2.md](EMOTION_E2.md) cho lệnh export, `eval_drift.py`, bộ WAV ghép cặp
+và một lệnh GPU `bash finetune/run_e1_gpu.sh <run_moi>`.
+Không tuyên bố đã học cảm xúc chỉ vì numerical test đạt hoặc tag được nhận diện.

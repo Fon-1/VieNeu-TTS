@@ -1,0 +1,2 @@
+# Export-only. Install into the finetune environment, not CPU serving.
+onnx>=1.17,<2

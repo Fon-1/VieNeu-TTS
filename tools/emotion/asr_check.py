@@ -13,7 +13,10 @@ MODEL = ROOT / "bench/.cache/huggingface/hub/models--Systran--faster-whisper-lar
 _handles = []
 
 
-def load(device: str = "auto"):
+def load(device: str = "auto", *, model_path=None):
+    model_path = Path(model_path) if model_path is not None else MODEL
+    if not model_path.is_dir():
+        raise FileNotFoundError(f"Local faster-whisper model not found: {model_path}")
     sys.path.insert(0, str(ROOT / "bench/.cache/asr-python"))
     if device in ("auto", "cuda") and os.name == "nt":
         dirs = sorted((ROOT / "bench/.cache/asr-python/nvidia").glob("*/bin"))
@@ -22,11 +25,11 @@ def load(device: str = "auto"):
     from faster_whisper import WhisperModel
     if device in ("auto", "cuda"):
         try:
-            return WhisperModel(str(MODEL), device="cuda", compute_type="int8_float16")
+            return WhisperModel(str(model_path), device="cuda", compute_type="int8_float16")
         except Exception:
             if device == "cuda":
                 raise
-    return WhisperModel(str(MODEL), device="cpu", compute_type="int8", cpu_threads=6)
+    return WhisperModel(str(model_path), device="cpu", compute_type="int8", cpu_threads=6)
 
 
 def transcribe(model, audio_16k) -> str:
