@@ -55,6 +55,8 @@ def parse_args():
                     help="comma-separated text IDs with trainable tied embedding deltas; E1: 12,13,14,15")
     ap.add_argument("--freeze-lora", action="store_true",
                     help="freeze attention/MLP LoRA weights, for token/anchor-only emotion adaptation")
+    ap.add_argument("--init-adapter", default="",
+                    help="warm-start LoRA weights, token-row deltas and emotion offsets from this adapter dir")
     # data
     ap.add_argument("--max-length", type=int, default=1024)
     ap.add_argument("--eval-ratio", type=float, default=0.03)
@@ -249,6 +251,48 @@ def main() -> None:
         if not np.isfinite(args.emotion_anchor_lr_mult) or args.emotion_anchor_lr_mult <= 0:
             raise ValueError("--emotion-anchor-lr-mult must be positive and finite")
         param_groups.append({"params": [emotion_anchor_param], "lr": args.lr * args.emotion_anchor_lr_mult, "weight_decay": 0.0})
+    if args.init_adapter:
+        init_dir = safe_path(args.init_adapter)
+        from safetensors.torch import load_file
+        n_loaded = 0
+        lora_file = init_dir / "adapter_model.safetensors"
+        if lora_file.is_file():
+            sd = load_file(str(lora_file))
+            # saved PEFT keys omit the ".default" adapter-name infix the live model uses
+            sd = {(k.replace("lora_A.weight", "lora_A.default.weight")
+                   .replace("lora_B.weight", "lora_B.default.weight")): v for k, v in sd.items()}
+            model_keys = set(peft_model.state_dict())
+            matched = sum(1 for k in sd if k in model_keys)
+            if matched != len(sd):
+                raise ValueError(f"warm-start LoRA key mismatch: {matched}/{len(sd)} keys matched")
+            peft_model.load_state_dict(sd, strict=False)
+            n_loaded += len(sd)
+            print(f"warm-start: loaded {len(sd)} LoRA tensors from {lora_file.name}")
+        tok_file = init_dir / "token_rows.safetensors"
+        if tok_file.is_file() and row_delta is not None:
+            saved = load_file(str(tok_file))["delta"].to(row_delta.delta.device)
+            if tuple(saved.shape) != tuple(row_delta.delta.shape):
+                raise ValueError(f"init token_rows shape {tuple(saved.shape)} != {tuple(row_delta.delta.shape)}")
+            with torch.no_grad():
+                row_delta.delta.copy_(saved)
+            n_loaded += 1
+            print("warm-start: loaded token-row deltas")
+        for fname, param, label in [
+            ("emotion_speaker_offsets.safetensors", emotion_spk_param, "speaker offsets"),
+            ("emotion_anchor_offsets.safetensors", emotion_anchor_param, "anchor offsets"),
+        ]:
+            f = init_dir / fname
+            if f.is_file() and param is not None:
+                saved = load_file(str(f))["offsets"].to(param.device)
+                if tuple(saved.shape) != tuple(param.shape):
+                    raise ValueError(f"init {fname} shape {tuple(saved.shape)} != {tuple(param.shape)}")
+                with torch.no_grad():
+                    param.copy_(saved)
+                n_loaded += 1
+                print(f"warm-start: loaded {label}")
+        if n_loaded == 0:
+            raise ValueError(f"--init-adapter {init_dir} had no loadable weights")
+
     optim = torch.optim.AdamW(param_groups, lr=args.lr, weight_decay=args.weight_decay, betas=(0.9, 0.95))
     sched = get_scheduler("cosine", optim, num_warmup_steps=math.ceil(total_steps * args.warmup_ratio), num_training_steps=total_steps)
     use_bf16 = not args.no_bf16
