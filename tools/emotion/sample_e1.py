@@ -2,7 +2,9 @@
 
 Default is one held-out sentence per cell (a smoke set, not quality acceptance).
 --texts accepts JSONL {id, text} to expand evaluation. --untagged creates the
-untagged controls with the same seeds as a separate tagged run.
+untagged controls with the same seeds as a separate tagged run. E1 adapters are
+trained without reference codec rows, so samples are embedding-only unless
+--with-ref-codes is explicitly requested.
 """
 from __future__ import annotations
 
@@ -20,24 +22,25 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT), str(ROOT / "src")]
 VOICES = {"ngoc_linh": "Ngọc Linh", "duc_tri": "Đức Trí"}
 TAGS = {"neutral": "", "happy": "[happy]", "sad": "[sad]", "angry": "[angry]", "whisper": "[whispers]"}
-DEFAULT_TEXTS = [{"id": "heldout_001", "text": "Chiều nay, chúng ta cùng ghé thư viện bên bờ sông nhé."}]
+DEFAULT_TEXTS = [{"id": "meeting_001", "text": "Cuộc họp sẽ bắt đầu lúc ba giờ chiều."}]
 
 
 def make_manifest(texts, *, seed=42, untagged=False):
     rows, seen = [], set()
-    for item in texts:
+    for text_index, item in enumerate(texts):
         ident, text = item["id"], item["text"]
         if not re.fullmatch(r"[A-Za-z0-9_-]+", ident) or ident in seen:
             raise ValueError("Sentence IDs must be unique safe filenames")
         if not text.strip() or "[" in text or "<|" in text:
             raise ValueError("Sample text must be clean speech without tags")
         seen.add(ident)
-        for slug, voice in VOICES.items():
+        for voice_index, (slug, voice) in enumerate(VOICES.items()):
+            pair_seed = seed + text_index * len(VOICES) + voice_index
             for emotion, tag in TAGS.items():
                 key = f"{slug}_{emotion}_{ident}"
                 rows.append({"id": key, "file": key + ".wav", "voice": voice, "emotion": emotion,
                              "text": text, "input_text": f"{tag} {text}".strip() if not untagged else text,
-                             "seed": seed + len(rows)})
+                             "seed": pair_seed})
     if not rows:
         raise ValueError("No sample texts")
     return rows
@@ -54,6 +57,8 @@ def main():
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--untagged", action="store_true")
+    ap.add_argument("--with-ref-codes", action="store_true",
+                    help="use preset codec rows as in-context references (mismatches E1 training)")
     args = ap.parse_args()
     if args.out.exists():
         ap.error("--out already exists; use a new directory")
@@ -72,6 +77,7 @@ def main():
                 "max_new_frames": 180, "frame_cap": True}
     args.out.mkdir(parents=True)
     protocol = {"sampling": sampling, "seed": args.seed, "untagged": args.untagged,
+                "with_ref_codes": args.with_ref_codes,
                 "preset_sha256": digest(preset_path), "threads": args.threads,
                 "note": "Same text/tag/seed/preset across base and LoRA; default set is smoke only.",
                 "graphs": {}}
@@ -87,7 +93,8 @@ def main():
             np.random.seed(row["seed"])
             audio = engine.infer(text=row["input_text"],
                                  speaker_emb=np.asarray(preset["speaker_emb"], np.float32),
-                                 ref_codes=strip_encoder_pad_frame(np.asarray(preset["codes"], np.int64)),
+                                 ref_codes=(strip_encoder_pad_frame(np.asarray(preset["codes"], np.int64))
+                                            if args.with_ref_codes else None),
                                  **sampling)
             if not len(audio) or not np.isfinite(audio).all():
                 raise RuntimeError(f"Invalid synthesis: {side}/{row['id']}")
