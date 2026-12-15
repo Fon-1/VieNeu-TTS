@@ -53,6 +53,8 @@ def parse_args():
     ap.add_argument("--unfreeze", default="", help="comma-separated sub-modules to train fully, e.g. xvec_proj")
     ap.add_argument("--train-token-ids", default="",
                     help="comma-separated text IDs with trainable tied embedding deltas; E1: 12,13,14,15")
+    ap.add_argument("--freeze-lora", action="store_true",
+                    help="freeze attention/MLP LoRA weights, for token/anchor-only emotion adaptation")
     # data
     ap.add_argument("--max-length", type=int, default=1024)
     ap.add_argument("--eval-ratio", type=float, default=0.03)
@@ -60,6 +62,31 @@ def parse_args():
     ap.add_argument("--batch-size", type=int, default=4)
     ap.add_argument("--grad-accum", type=int, default=4)
     ap.add_argument("--lr", type=float, default=2e-4)
+    ap.add_argument("--token-lr-mult", type=float, default=1.0,
+                    help="learning-rate multiplier for --train-token-ids deltas")
+    ap.add_argument("--token-init-style-id", type=int, default=-1,
+                    help="initialise trainable emotion rows from this pretrained style row; -1 keeps zeros")
+    ap.add_argument("--token-init-map", default="",
+                    help="comma token=source_row overrides, e.g. 12=9,13=10,14=11; takes precedence")
+    ap.add_argument("--token-init-noise-std", type=float, default=0.0,
+                    help="small deterministic noise added to initial trainable token-row deltas")
+    ap.add_argument("--initial-frame-count", type=int, default=0,
+                    help="number of first generated frames eligible for extra loss weight")
+    ap.add_argument("--initial-frame-boost", type=float, default=1.0,
+                    help="multiplier applied to initial generated-frame audio loss")
+    ap.add_argument("--cb0-loss-weight", type=float, default=1.0,
+                    help="relative weight for the coarse first audio codebook")
+    ap.add_argument("--emotion-spk-offsets", action="store_true",
+                    help="train additive emotion-conditioned speaker-embedding offsets")
+    ap.add_argument("--emotion-spk-lr-mult", type=float, default=1.0,
+                    help="learning-rate multiplier for emotion speaker offsets")
+    ap.add_argument("--emotion-spk-init-npz", default="",
+                    help="optional npz with happy/sad/angry/whisper offset initialization")
+    ap.add_argument("--emotion-spk-init-scale", type=float, default=1.0)
+    ap.add_argument("--emotion-anchor-offsets", action="store_true",
+                    help="train additive emotion-conditioned post-projection speaker-anchor offsets")
+    ap.add_argument("--emotion-anchor-lr-mult", type=float, default=1.0,
+                    help="learning-rate multiplier for emotion anchor offsets")
     ap.add_argument("--weight-decay", type=float, default=0.01)
     ap.add_argument("--epochs", type=float, default=3.0)
     ap.add_argument("--max-steps", type=int, default=0, help="stop after this many optimizer steps (0 = use --epochs)")
@@ -67,6 +94,16 @@ def parse_args():
     ap.add_argument("--max-grad-norm", type=float, default=1.0)
     ap.add_argument("--text-loss-weight", type=float, default=1.0)
     ap.add_argument("--audio-loss-weight", type=float, default=8.0)
+    ap.add_argument("--audio-context-dropout", type=float, default=0.0,
+                    help="hide teacher-forced target audio context with this probability to reduce exposure-gap copying")
+    ap.add_argument("--audio-context-mode", choices=["suffix", "frame", "mixed"], default="suffix",
+                    help="drop generated-audio context as a random suffix, independent frames, or a mix")
+    ap.add_argument("--emotion-contrastive-weight", type=float, default=0.0,
+                    help="weight for correct-vs-wrong emotion-token first-frame margin loss")
+    ap.add_argument("--emotion-contrastive-margin", type=float, default=0.25,
+                    help="desired wrong-minus-correct first-frame audio-loss gap")
+    ap.add_argument("--emotion-contrastive-frame-count", type=int, default=12,
+                    help="generated frames scored by the emotion contrastive loss")
     ap.add_argument("--grad-checkpoint", action="store_true", help="backbone gradient checkpointing (less VRAM)")
     ap.add_argument("--no-bf16", action="store_true", help="disable bf16 autocast")
     # bookkeeping
@@ -86,7 +123,8 @@ def evaluate(model, loader, device, autocast, args):
     for batch in loader:
         batch = {k: v.to(device) for k, v in batch.items()}
         with autocast():
-            loss, m = compute_loss(model, batch, args.text_loss_weight, args.audio_loss_weight)
+            loss, m = compute_loss(model, batch, args.text_loss_weight, args.audio_loss_weight,
+                         args.initial_frame_count, args.initial_frame_boost, args.cb0_loss_weight)
         tot += loss.item(); acc += m["acc_cb0"]; n += 1
     model.train()
     return (tot / max(n, 1), acc / max(n, 1))
@@ -120,8 +158,31 @@ def main() -> None:
         expected = getattr(model.config, f"emotion_{k}_token_id")
         if expected in train_token_ids and tokenizer.encode(f"<|emotion_{k}|>", add_special_tokens=False) != [expected]:
             raise ValueError(f"Tokenizer/config mismatch for emotion_{k}")
+    base_text_weight = model.text_embeddings.weight.detach().clone()
     peft_model = attach_lora(model, r=args.r, alpha=args.alpha, dropout=args.dropout,
                              target=args.target, unfreeze=unfreeze, train_token_ids=train_token_ids)
+    if args.freeze_lora:
+        n_frozen = 0
+        for name, param in model.named_parameters():
+            if "lora_" in name:
+                param.requires_grad_(False)
+                n_frozen += 1
+        print(f"froze {n_frozen} LoRA parameter tensors")
+    emotion_spk_param = None
+    if args.emotion_spk_offsets:
+        from vieneu_lora.emotion_offsets import attach_emotion_speaker_offsets
+        init = None
+        if args.emotion_spk_init_npz:
+            z = np.load(safe_path(args.emotion_spk_init_npz))
+            init = {}
+            for name, k in [("happy", 4), ("sad", 5), ("angry", 6), ("whisper", 7)]:
+                if name in z:
+                    init[getattr(model.config, f"emotion_{k}_token_id")] = z[name] * args.emotion_spk_init_scale
+        emotion_spk_param = attach_emotion_speaker_offsets(model, init=init)
+    emotion_anchor_param = None
+    if args.emotion_anchor_offsets:
+        from vieneu_lora.emotion_anchor_offsets import attach_emotion_anchor_offsets
+        emotion_anchor_param = attach_emotion_anchor_offsets(model)
     n_train = sum(p.numel() for p in trainable_parameters(model))
     n_all = sum(p.numel() for p in model.parameters())
     print(f"trainable params: {n_train/1e6:.2f}M / {n_all/1e6:.1f}M ({100*n_train/n_all:.2f}%)  "
@@ -145,7 +206,50 @@ def main() -> None:
           f"{steps_per_epoch} steps/epoch | {total_steps} total steps | effective batch {args.batch_size * args.grad_accum}")
 
     # ── optimiser ──
-    optim = torch.optim.AdamW(list(trainable_parameters(model)), lr=args.lr, weight_decay=args.weight_decay, betas=(0.9, 0.95))
+    from vieneu_lora.token_rows import token_rows
+    row_delta = token_rows(model)
+    token_param_ids = {id(row_delta.delta)} if row_delta is not None else set()
+    emotion_param_ids = {id(emotion_spk_param)} if emotion_spk_param is not None else set()
+    anchor_param_ids = {id(emotion_anchor_param)} if emotion_anchor_param is not None else set()
+    excluded = token_param_ids | emotion_param_ids | anchor_param_ids
+    regular_params = [p for p in trainable_parameters(model) if id(p) not in excluded]
+    param_groups = [{"params": regular_params, "lr": args.lr}]
+    if row_delta is not None:
+        if not np.isfinite(args.token_lr_mult) or args.token_lr_mult <= 0:
+            raise ValueError("--token-lr-mult must be positive and finite")
+        init_map = {}
+        if args.token_init_map:
+            for item in args.token_init_map.split(","):
+                if not item.strip():
+                    continue
+                dst_text, src_text = item.split("=", 1)
+                init_map[int(dst_text)] = int(src_text)
+        if init_map or args.token_init_style_id >= 0:
+            if args.token_init_style_id >= base_text_weight.shape[0]:
+                raise ValueError("--token-init-style-id is outside the text vocabulary")
+            bad_src = [src for src in init_map.values() if src < 0 or src >= base_text_weight.shape[0]]
+            if bad_src:
+                raise ValueError("--token-init-map source row is outside the text vocabulary")
+            with torch.no_grad():
+                for i, token_id in enumerate(row_delta.token_ids.tolist()):
+                    source_id = init_map.get(token_id, args.token_init_style_id)
+                    if source_id >= 0:
+                        row_delta.delta[i].copy_(base_text_weight[source_id] - base_text_weight[token_id])
+                if args.token_init_noise_std:
+                    if not np.isfinite(args.token_init_noise_std) or args.token_init_noise_std < 0:
+                        raise ValueError("--token-init-noise-std must be non-negative and finite")
+                    row_delta.delta.add_(torch.randn_like(row_delta.delta) * args.token_init_noise_std)
+            print(f"initialised token rows from style token {args.token_init_style_id} with overrides {init_map}")
+        param_groups.append({"params": [row_delta.delta], "lr": args.lr * args.token_lr_mult, "weight_decay": 0.0})
+    if emotion_spk_param is not None:
+        if not np.isfinite(args.emotion_spk_lr_mult) or args.emotion_spk_lr_mult <= 0:
+            raise ValueError("--emotion-spk-lr-mult must be positive and finite")
+        param_groups.append({"params": [emotion_spk_param], "lr": args.lr * args.emotion_spk_lr_mult, "weight_decay": 0.0})
+    if emotion_anchor_param is not None:
+        if not np.isfinite(args.emotion_anchor_lr_mult) or args.emotion_anchor_lr_mult <= 0:
+            raise ValueError("--emotion-anchor-lr-mult must be positive and finite")
+        param_groups.append({"params": [emotion_anchor_param], "lr": args.lr * args.emotion_anchor_lr_mult, "weight_decay": 0.0})
+    optim = torch.optim.AdamW(param_groups, lr=args.lr, weight_decay=args.weight_decay, betas=(0.9, 0.95))
     sched = get_scheduler("cosine", optim, num_warmup_steps=math.ceil(total_steps * args.warmup_ratio), num_training_steps=total_steps)
     use_bf16 = not args.no_bf16
     autocast = lambda: torch.autocast("cuda", dtype=torch.bfloat16, enabled=use_bf16)
@@ -157,13 +261,18 @@ def main() -> None:
     # ── loop ──
     model.train()
     step, micro, t0, done = 0, 0, time.perf_counter(), False
-    run_loss, run_m = 0.0, {"text_loss": 0.0, "audio_loss": 0.0, "acc_cb0": 0.0}
+    run_loss, run_m = 0.0, {"text_loss": 0.0, "audio_loss": 0.0, "acc_cb0": 0.0,
+                            "contrastive_loss": 0.0, "contrastive_gap": 0.0}
     log = open(out_dir / "train_log.jsonl", "a", encoding="utf-8")
     while not done:
         for batch in train_loader:
             batch = {k: v.to(device, non_blocking=True) for k, v in batch.items()}
             with autocast():
-                loss, m = compute_loss(model, batch, args.text_loss_weight, args.audio_loss_weight)
+                loss, m = compute_loss(model, batch, args.text_loss_weight, args.audio_loss_weight,
+                         args.initial_frame_count, args.initial_frame_boost, args.cb0_loss_weight,
+                         args.audio_context_dropout, args.audio_context_mode,
+                         args.emotion_contrastive_weight, args.emotion_contrastive_margin,
+                         args.emotion_contrastive_frame_count)
             (loss / args.grad_accum).backward()
             run_loss += loss.item() / args.grad_accum
             for k in run_m:

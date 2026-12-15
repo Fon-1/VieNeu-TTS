@@ -1,16 +1,17 @@
 """Training rows -> 2-D token sequences for VieNeu-TTS v3 Turbo.
 
 Voice adaptation usually uses one speaker; emotion adaptation may use many.
-Conditioning stays per clip: its own speaker embedding and no in-context reference. At
-inference the voice is called the same way — a speaker embedding enrolled from a
-clip of that speaker, no reference codes (``make_voice.py``) — so training and
-inference see the same prompt.
+Default conditioning stays per clip: its own speaker embedding and no in-context
+reference. A row may optionally carry ``ref_codes`` plus a speaker embedding copied
+from that reference clip; then the same reference rows are inserted into the prompt
+to match inference for voices enrolled with codec references.
 
 A training row is a dict with
 
     phones            : str            phonemes of the utterance (sea-g2p, as the SDK produces)
     codes             : list[list[int]] (T, n_vq) MOSS codec codes of the utterance
-    speaker_embedding : list[float]    192-d x-vector of the clip
+    speaker_embedding : list[float]    192-d x-vector of the clip or reference
+    ref_codes         : optional list[list[int]] (R, n_vq) reference codec rows
 
 ``prepare_dataset.py`` writes exactly this layout (parquet).
 
@@ -19,13 +20,13 @@ token, columns 1..n_vq the audio codes (``audio_pad_token_id`` where there is no
 A training sequence is
 
     [style][TPS] phones... [TPE]          text rows      (audio columns = pad)
+    [REF ] optional reference codec rows   (audio_ref_slot in column 0)
     [SGS ] codes of the target, frame 0..T-1
     [EOS ]                                 (audio columns = pad)
 
-which is the prompt the SDK builds at inference time for a voice without reference
-codes (``build_prompt_2d(..., ref_codes=None)``) followed by the frames the model has
-to produce. The base model was trained with reference dropout, so this no-reference
-format is one it already knows.
+This is the prompt the SDK builds at inference time, followed by the frames the model
+has to produce. Without ``ref_codes`` it matches embedding-only voices; the base model
+was trained with reference dropout, so that no-reference format is one it already knows.
 """
 from __future__ import annotations
 
@@ -33,6 +34,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
+import re
 import torch
 from torch.utils.data import Dataset
 
@@ -50,6 +52,13 @@ def load_rows(path: str | Path) -> List[Dict[str, Any]]:
         with open(path, encoding="utf-8") as f:
             return [json.loads(l) for l in f if l.strip()]
     raise ValueError(f"Unsupported dataset file: {path} (use .parquet or .jsonl)")
+
+
+def emotion_token_id(phones: str, config) -> int:
+    match = re.search(r"<\|emotion_([4-7])\|>", phones or "")
+    if not match:
+        return 0
+    return int(getattr(config, f"emotion_{match.group(1)}_token_id"))
 
 
 class V3TurboLoraDataset(Dataset):
@@ -95,7 +104,8 @@ class V3TurboLoraDataset(Dataset):
                 n_bad += 1
                 continue
             n_text = len(self.tok.encode(r["phones"], add_special_tokens=False)) + 3   # style, TPS, TPE
-            if n_text + len(codes) + 1 > self.max_length:
+            n_ref = len(r.get("ref_codes") or [])
+            if n_text + n_ref + len(codes) + 1 > self.max_length:
                 n_long += 1
                 continue
             self.rows.append(r)
@@ -117,7 +127,8 @@ class V3TurboLoraDataset(Dataset):
     def __getitem__(self, idx: int) -> Dict[str, torch.Tensor]:
         r = self.rows[idx]
         target = self._codes_tensor(r["codes"])
-        prompt = build_prompt_2d(r["phones"], None, self.tok, self.cfg, style_token_id=self.style_id)
+        ref = self._codes_tensor(r["ref_codes"]) if r.get("ref_codes") else None
+        prompt = build_prompt_2d(r["phones"], ref, self.tok, self.cfg, style_token_id=self.style_id)
         gen = torch.full((target.shape[0], self.n_vq + 1), self.audio_pad, dtype=torch.long)
         gen[:, 0] = self.sgs
         gen[:, 1:] = target
@@ -130,6 +141,7 @@ class V3TurboLoraDataset(Dataset):
             "input_ids": seq,
             "prompt_len": torch.tensor(int(prompt.shape[0])),
             "speaker_emb": torch.as_tensor(np.asarray(r["speaker_embedding"], dtype=np.float32)),
+            "emotion_id": torch.tensor(emotion_token_id(r["phones"], self.cfg), dtype=torch.long),
         }
 
     def collate(self, items: List[Dict[str, torch.Tensor]]) -> Dict[str, torch.Tensor]:
@@ -152,4 +164,5 @@ def collate_batch(items: List[Dict[str, torch.Tensor]], *, text_pad: int, audio_
         "attention_mask": mask,
         "prompt_len": torch.stack([it["prompt_len"] for it in items]),
         "speaker_emb": torch.stack([it["speaker_emb"] for it in items]),
+        "emotion_id": torch.stack([it["emotion_id"] for it in items]),
     }
