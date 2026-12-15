@@ -62,7 +62,12 @@ def corrupt_audio_context(
                 cutoff = int(torch.randint(start, end, (1,), device=input_ids.device).item())
                 out[b, cutoff:end, 1:] = pad
         else:
-            keep_prob = 1.0 - (p if mode == "frame" else 0.5 * p)
+            # Per-row rate uniform in [0, p]: rows span fully-clean (learn continuity
+            # and quality) to fully-hidden (the token is the only emotion source, which
+            # is exactly the generation-time condition). A single high fixed rate instead
+            # leaves a copy shortcut in every row; a single low one never forces the token.
+            rate = p * float(torch.rand((), device=input_ids.device).item())
+            keep_prob = 1.0 - (rate if mode == "frame" else 0.5 * rate)
             drop = torch.rand((end - start,), device=input_ids.device) >= keep_prob
             if drop.any():
                 idx = torch.nonzero(drop, as_tuple=False).flatten() + start
