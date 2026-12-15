@@ -107,6 +107,8 @@ finetune = [
     "accelerate",
     "safetensors",
     "pyarrow",
+    "onnx",            # tools/emotion/export_onnx.py
+    "faster-whisper",  # tools/emotion/transcribe_emotion_audio.py
 ]
 
 [dependency-groups]
