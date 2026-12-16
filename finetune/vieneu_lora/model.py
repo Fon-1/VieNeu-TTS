@@ -83,12 +83,16 @@ def forward_train(
     audio_labels: torch.LongTensor,       # (B, T, n_vq) audio codes of row t+1 (IGNORE where masked)
     speaker_emb: torch.Tensor,            # (B, 192)
     speaker_anchor_offset: Optional[torch.Tensor] = None,  # (B, H)
+    contour: Optional[torch.Tensor] = None,   # (B, T, 3) per-row contour features
 ) -> Tuple[torch.Tensor, list]:
     """Return ``(text_logits (B*T, V_text), [audio_logits_ch (B*T, V_audio)] * n_vq)``."""
     cfg = model.config
     n_vq, H = int(cfg.n_vq), int(cfg.hidden_size)
 
     embeds = model._build_inputs_embeds(input_ids, speaker_emb=speaker_emb, speaker_anchor_offset=speaker_anchor_offset)
+    proj = getattr(model, "contour_proj", None)
+    if contour is not None and proj is not None:
+        embeds = embeds + proj(contour.to(embeds.dtype))
     hidden = model.semantic_backbone(inputs_embeds=embeds, attention_mask=attention_mask,
                                      use_cache=False, return_dict=True).last_hidden_state
     B, T, _ = hidden.shape
@@ -180,6 +184,7 @@ def compute_loss(
     cb0_loss_weight: float = 1.0,
     audio_context_dropout: float = 0.0,
     audio_context_mode: str = "suffix",
+    contour_dropout: float = 0.0,
     emotion_contrastive_weight: float = 0.0,
     emotion_contrastive_margin: float = 0.25,
     emotion_contrastive_frame_count: int = 12,
@@ -197,9 +202,29 @@ def compute_loss(
         batch["input_ids"], batch["prompt_len"], int(cfg.audio_pad_token_id),
         audio_context_dropout, audio_context_mode, batch["attention_mask"],
     )
+    contour = batch.get("contour")
+    if contour is not None:
+        contour = contour[:, :-1]
+        if model.training:
+            active_rows = torch.ones(contour.shape[0], dtype=torch.bool, device=contour.device)
+            if contour_dropout > 0:
+                drop_rows = torch.rand(contour.shape[0], device=contour.device) < contour_dropout
+                contour = contour.masked_fill(drop_rows.unsqueeze(-1).unsqueeze(-1), 0.0)
+                active_rows = ~drop_rows
+            # Anticorrelated hiding: on contour-active rows the generated target context is
+            # fully hidden, so pitch/energy prosody is ONLY available through the contour
+            # pathway. Visible context would carry the same prosody in richer form, making
+            # the contour redundant — the v9/v10 failure, where the projection shrank to zero.
+            pad = int(cfg.audio_pad_token_id)
+            for b in torch.nonzero(active_rows).flatten().tolist():
+                start = int(batch["prompt_len"][b])
+                valid_len = int(batch["attention_mask"][b].sum())
+                end = min(valid_len - 1, train_input_ids.shape[1])
+                if start < end:
+                    train_input_ids[b, start:end, 1:] = pad
     text_logits, audio_logits = forward_train(
         model, train_input_ids[:, :-1], batch["attention_mask"][:, :-1],
-        text_labels, audio_labels, speaker_emb, anchor_offset,
+        text_labels, audio_labels, speaker_emb, anchor_offset, contour,
     )
     N = text_labels.numel()
     text_loss = F.cross_entropy(text_logits.float(), text_labels.reshape(N), ignore_index=IGNORE)
@@ -261,10 +286,13 @@ def compute_loss(
                 wrong_batch["input_ids"] = wrong_input
                 wrong_batch["emotion_id"] = wrong_ids
                 wrong_speaker, wrong_anchor = _conditioned_speaker_anchor(model, wrong_batch)
+                wrong_contour = wrong_batch.get("contour")
+                if wrong_contour is not None:
+                    wrong_contour = wrong_contour[:, :-1]
                 _, wrong_audio_logits = forward_train(
                     model, wrong_input[:, :-1], wrong_batch["attention_mask"][:, :-1],
                     text_labels[emotional[usable]], audio_labels[emotional[usable]],
-                    wrong_speaker, wrong_anchor,
+                    wrong_speaker, wrong_anchor, wrong_contour,
                 )
                 wrong_per_row = _audio_loss_per_row(
                     wrong_audio_logits, audio_labels[emotional[usable]], wrong_batch,

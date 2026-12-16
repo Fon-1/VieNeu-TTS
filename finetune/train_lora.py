@@ -57,6 +57,9 @@ def parse_args():
                     help="freeze attention/MLP LoRA weights, for token/anchor-only emotion adaptation")
     ap.add_argument("--init-adapter", default="",
                     help="warm-start LoRA weights, token-row deltas and emotion offsets from this adapter dir")
+    ap.add_argument("--contour", default="", help="contours.npz with per-frame pitch/energy for each row index")
+    ap.add_argument("--contour-dropout", type=float, default=0.2,
+                    help="per-row probability of zeroing the contour input, preserving unconditional generation")
     # data
     ap.add_argument("--max-length", type=int, default=1024)
     ap.add_argument("--eval-ratio", type=float, default=0.03)
@@ -126,7 +129,8 @@ def evaluate(model, loader, device, autocast, args):
         batch = {k: v.to(device) for k, v in batch.items()}
         with autocast():
             loss, m = compute_loss(model, batch, args.text_loss_weight, args.audio_loss_weight,
-                         args.initial_frame_count, args.initial_frame_boost, args.cb0_loss_weight)
+                         args.initial_frame_count, args.initial_frame_boost, args.cb0_loss_weight,
+                         contour_dropout=0.0)
         tot += loss.item(); acc += m["acc_cb0"]; n += 1
     model.train()
     return (tot / max(n, 1), acc / max(n, 1))
@@ -163,6 +167,14 @@ def main() -> None:
     base_text_weight = model.text_embeddings.weight.detach().clone()
     peft_model = attach_lora(model, r=args.r, alpha=args.alpha, dropout=args.dropout,
                              target=args.target, unfreeze=unfreeze, train_token_ids=train_token_ids)
+    if args.contour:
+        # attach AFTER peft wraps the model: get_peft_model freezes every non-LoRA
+        # parameter, which would freeze the projection if it already existed.
+        from vieneu_lora.contour import attach_contour_proj
+        proj = attach_contour_proj(model)
+        for prm in proj.parameters():
+            prm.requires_grad = True
+        print("contour projection attached (3 -> hidden)")
     if args.freeze_lora:
         n_frozen = 0
         for name, param in model.named_parameters():
@@ -192,6 +204,17 @@ def main() -> None:
 
     # ── data ──
     rows = load_rows(safe_path(args.data))
+    if args.contour:
+        z = np.load(safe_path(args.contour))
+        n_ct = 0
+        for i, r in enumerate(rows):
+            key = str(i)
+            if key in z:
+                r["contour"] = z[key]
+                n_ct += 1
+        print(f"contour features attached to {n_ct}/{len(rows)} rows")
+        if n_ct == 0:
+            raise ValueError("--contour file had no matching rows")
     rng.shuffle(rows)
     n_eval = max(1, int(len(rows) * args.eval_ratio)) if len(rows) >= 20 else 0
     eval_rows, train_rows = rows[:n_eval], rows[n_eval:]
@@ -314,7 +337,7 @@ def main() -> None:
             with autocast():
                 loss, m = compute_loss(model, batch, args.text_loss_weight, args.audio_loss_weight,
                          args.initial_frame_count, args.initial_frame_boost, args.cb0_loss_weight,
-                         args.audio_context_dropout, args.audio_context_mode,
+                         args.audio_context_dropout, args.audio_context_mode, args.contour_dropout,
                          args.emotion_contrastive_weight, args.emotion_contrastive_margin,
                          args.emotion_contrastive_frame_count)
             (loss / args.grad_accum).backward()

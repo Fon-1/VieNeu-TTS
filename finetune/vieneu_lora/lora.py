@@ -78,6 +78,8 @@ def save_adapter(peft_model, out_dir: str | Path, tokenizer=None) -> Path:
     save_emotion_speaker_offsets(base, out)
     from .emotion_anchor_offsets import save_emotion_anchor_offsets
     save_emotion_anchor_offsets(base, out)
+    from .contour import save_contour_proj
+    save_contour_proj(base, out)
     if tokenizer is not None:
         tokenizer.save_pretrained(str(out))
     return out
@@ -101,6 +103,8 @@ def load_adapter(model, adapter_dir: str | Path):
     load_emotion_speaker_offsets(model, adapter_dir)
     from .emotion_anchor_offsets import load_emotion_anchor_offsets
     load_emotion_anchor_offsets(model, adapter_dir)
+    from .contour import load_contour_proj
+    load_contour_proj(model, adapter_dir)
     return peft_model
 
 

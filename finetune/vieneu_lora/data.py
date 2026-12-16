@@ -137,12 +137,22 @@ class V3TurboLoraDataset(Dataset):
         seq = torch.cat([prompt, gen, eos], dim=0)
         if seq.shape[0] > self.max_length:            # cannot happen after the init budget check
             raise RuntimeError(f"row {idx}: sequence {seq.shape[0]} > max_length {self.max_length}")
-        return {
+        out = {
             "input_ids": seq,
             "prompt_len": torch.tensor(int(prompt.shape[0])),
             "speaker_emb": torch.as_tensor(np.asarray(r["speaker_embedding"], dtype=np.float32)),
             "emotion_id": torch.tensor(emotion_token_id(r["phones"], self.cfg), dtype=torch.long),
         }
+        clip = r.get("contour")
+        if clip is not None:
+            clip = np.asarray(clip, dtype=np.float32)
+            ct = np.zeros((seq.shape[0], clip.shape[1]), dtype=np.float32)
+            plen = int(prompt.shape[0])
+            n = min(len(clip), seq.shape[0] - plen)
+            for f in range(n):
+                ct[plen - 1 + f] = clip[f]           # row predicting frame f carries its contour
+            out["contour"] = torch.as_tensor(ct)
+        return out
 
     def collate(self, items: List[Dict[str, torch.Tensor]]) -> Dict[str, torch.Tensor]:
         return collate_batch(items, text_pad=self.text_pad, audio_pad=self.audio_pad)
@@ -159,10 +169,18 @@ def collate_batch(items: List[Dict[str, torch.Tensor]], *, text_pad: int, audio_
         n = int(it["input_ids"].shape[0])
         ids[b, :n] = it["input_ids"]
         mask[b, :n] = True
-    return {
+    out = {
         "input_ids": ids,
         "attention_mask": mask,
         "prompt_len": torch.stack([it["prompt_len"] for it in items]),
         "speaker_emb": torch.stack([it["speaker_emb"] for it in items]),
         "emotion_id": torch.stack([it["emotion_id"] for it in items]),
     }
+    if items[0].get("contour") is not None:
+        C = int(items[0]["contour"].shape[1])
+        ct = torch.zeros((len(items), T, C), dtype=torch.float32)
+        for b, it in enumerate(items):
+            n = int(it["input_ids"].shape[0])
+            ct[b, :n] = it["contour"]
+        out["contour"] = ct
+    return out
