@@ -2,22 +2,8 @@ from __future__ import annotations
 from typing import Optional
 import torch
 
-def _config_value(config, name: str, default: int) -> int:
-    if isinstance(config, dict):
-        return int(config.get(name, default))
-    return int(getattr(config, name, default))
+from .emotion_split import _config_value, split_leading_emotion
 
-
-def split_leading_emotion(phone_ids, config, style_token_id: int):
-    """Move a leading continuous-emotion token into the prompt's style slot."""
-    ids = list(phone_ids)
-    emotion_ids = {
-        _config_value(config, f"emotion_{i}_token_id", 8 + i)
-        for i in range(4, 8)
-    }
-    if ids and ids[0] in emotion_ids:
-        return ids.pop(0), ids
-    return int(style_token_id), ids
 
 
 def build_prompt_2d(phonemes: str, ref_codes: Optional[torch.LongTensor], tokenizer, config, style_token_id: int=16, ref_phonemes: str='') -> torch.LongTensor:

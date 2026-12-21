@@ -33,7 +33,7 @@ from typing import Generator, List, Optional, Tuple, Union
 
 import numpy as np
 
-from .prompt_v3_turbo import split_leading_emotion
+from .emotion_split import split_leading_emotion
 from .rep_history import DEFAULT_REP_WINDOW, RepetitionHistory
 from vieneu_utils.core_utils import (
     BABBLE_MAX_RETRIES, CODEC_SAMPLES_PER_FRAME, pad_to_codec_frame,
