@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from vieneu_lora.data import V3TurboLoraDataset, collate_batch   # noqa: E402
-from vieneu_lora.model import IGNORE, make_labels                # noqa: E402
+from vieneu_lora.model import IGNORE, corrupt_audio_context, make_labels   # noqa: E402
 
 N_VQ, V_AUDIO = 4, 50
 CFG = SimpleNamespace(
@@ -89,3 +89,26 @@ def test_labels_supervise_only_target_frames_and_eos():
         assert (audio_labels[b, p - 1 + n_gen] == IGNORE).all()               # EOS row has no audio target
     assert batch["attention_mask"].shape == ids.shape[:2]
     assert batch["attention_mask"][1].sum() == ids.shape[1] - (5 - 3)
+
+
+def test_audio_context_suffix_dropout_preserves_prompt_text_and_labels_input():
+    torch.manual_seed(0)
+    ds = V3TurboLoraDataset([_row(8), _row(6)], _Tok(), CFG, max_length=64)
+    batch = collate_batch([ds[0], ds[1]], text_pad=0, audio_pad=V_AUDIO)
+    original = batch["input_ids"].clone()
+    corrupted = corrupt_audio_context(batch["input_ids"], batch["prompt_len"], V_AUDIO, 1.0, "suffix", batch["attention_mask"])
+    assert torch.equal(batch["input_ids"], original)
+    for b in range(2):
+        prompt = int(batch["prompt_len"][b])
+        assert torch.equal(corrupted[b, :prompt], original[b, :prompt])
+        assert torch.equal(corrupted[b, :, 0], original[b, :, 0])
+        audio = corrupted[b, prompt:, 1:]
+        seen_pad = False
+        for row in audio:
+            if bool((row == V_AUDIO).all()):
+                seen_pad = True
+            elif seen_pad:
+                raise AssertionError("suffix dropout is not contiguous")
+            else:
+                assert bool((row < V_AUDIO).all())
+        assert seen_pad

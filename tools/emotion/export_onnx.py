@@ -66,6 +66,10 @@ def export_heads(model, destination):
         raise ValueError("Runtime requires tied audio embeddings/heads")
     heads = {"text_emb": array(model.text_embeddings.weight),
              "audio_emb": np.stack([array(e.weight) for e in model.audio_embeddings])}
+    if getattr(model, "emotion_speaker_offsets", None) is not None:
+        heads["emotion_spk_offsets"] = array(model.emotion_speaker_offsets)
+    if getattr(model, "emotion_anchor_offsets", None) is not None:
+        heads["emotion_anchor_offsets"] = array(model.emotion_anchor_offsets)
     if model.xvec_proj is not None:
         linear, norm = model.xvec_proj
         heads.update(xvec_w=array(linear.weight), xvec_b=array(linear.bias),
@@ -301,6 +305,14 @@ def main():
     ap.add_argument("--revision", help="Pin a Hub commit; recorded in export metadata")
     ap.add_argument("--offline", action="store_true")
     ap.add_argument("--adapter", type=Path)
+    ap.add_argument("--token-delta-scale", type=float, default=1.0,
+                    help="experimental inference-time multiplier for trained token-row deltas")
+    ap.add_argument("--emotion-spk-scale", type=float, default=1.0,
+                    help="experimental inference-time multiplier for trained speaker-space emotion offsets")
+    ap.add_argument("--emotion-anchor-scale", type=float, default=1.0,
+                    help="experimental inference-time multiplier for trained anchor-space emotion offsets")
+    ap.add_argument("--lora-scale", type=float, default=1.0,
+                    help="experimental multiplier for LoRA adaptation strength before merging")
     ap.add_argument("--out", type=Path, required=True, help="New bundle root; existing paths are refused")
     ap.add_argument("--int8", action="store_true", help="Also validate W8A32 weight-only int8 (no speed claim)")
     ap.add_argument("--threads", type=int, default=4)
@@ -318,7 +330,44 @@ def main():
     model = load_v3_turbo_checkpoint(str(base), subfolder=args.subfolder or None,
                                      device=torch.device("cpu"), dtype=torch.float32)
     if args.adapter:
-        model = merge_lora_into(load_adapter(model, args.adapter))
+        if not np.isfinite(args.token_delta_scale) or args.token_delta_scale <= 0:
+            raise ValueError("--token-delta-scale must be positive and finite")
+        if not np.isfinite(args.emotion_spk_scale) or args.emotion_spk_scale <= 0:
+            raise ValueError("--emotion-spk-scale must be positive and finite")
+        if not np.isfinite(args.emotion_anchor_scale) or args.emotion_anchor_scale <= 0:
+            raise ValueError("--emotion-anchor-scale must be positive and finite")
+        if not np.isfinite(args.lora_scale) or args.lora_scale < 0:
+            raise ValueError("--lora-scale must be non-negative and finite")
+        model = load_adapter(model, args.adapter)
+        if args.token_delta_scale != 1.0:
+            from vieneu_lora.token_rows import token_rows
+            row = token_rows(model)
+            if row is None:
+                raise ValueError("--token-delta-scale requires an adapter trained with --train-token-ids")
+            with torch.no_grad():
+                row.delta.mul_(args.token_delta_scale)
+        if args.emotion_spk_scale != 1.0:
+            offsets = getattr(model, "emotion_speaker_offsets", None)
+            if offsets is None:
+                raise ValueError("--emotion-spk-scale requires an adapter trained with --emotion-spk-offsets")
+            with torch.no_grad():
+                offsets.mul_(args.emotion_spk_scale)
+        if args.emotion_anchor_scale != 1.0:
+            offsets = getattr(model, "emotion_anchor_offsets", None)
+            if offsets is None:
+                raise ValueError("--emotion-anchor-scale requires an adapter trained with --emotion-anchor-offsets")
+            with torch.no_grad():
+                offsets.mul_(args.emotion_anchor_scale)
+        if args.lora_scale != 1.0:
+            n_scaled = 0
+            with torch.no_grad():
+                for name, param in model.named_parameters():
+                    if "lora_B" in name:
+                        param.mul_(args.lora_scale)
+                        n_scaled += 1
+            if not n_scaled:
+                raise ValueError("--lora-scale requires a LoRA adapter")
+        model = merge_lora_into(model)
     model.eval()
     from tokenizers import Tokenizer
     tokenizer = Tokenizer.from_file(str(weights / "tokenizer.json"))
@@ -337,6 +386,10 @@ def main():
             reports.append(validate_bundle(model, root / "onnx_int8", quantized=True))
         report = {"base": args.base, "resolved_base": str(base), "subfolder": args.subfolder,
                   "adapter": str(args.adapter) if args.adapter else None,
+                  "token_delta_scale": args.token_delta_scale if args.adapter else None,
+                  "emotion_spk_scale": args.emotion_spk_scale if args.adapter else None,
+                  "emotion_anchor_scale": args.emotion_anchor_scale if args.adapter else None,
+                  "lora_scale": args.lora_scale if args.adapter else None,
                   "tokenizer_sha256": hashlib.sha256((weights / "tokenizer.json").read_bytes()).hexdigest(),
                   "adapter_files": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                                     for p in sorted(args.adapter.iterdir()) if p.is_file()

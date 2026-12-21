@@ -2,11 +2,16 @@ from __future__ import annotations
 from typing import Optional
 import torch
 
+from .emotion_split import _config_value, split_leading_emotion
+
+
+
 def build_prompt_2d(phonemes: str, ref_codes: Optional[torch.LongTensor], tokenizer, config, style_token_id: int=16, ref_phonemes: str='') -> torch.LongTensor:
     """Build the (T, n_vq+1) prompt: a style token, the phonemes, then optional ref rows.
 
-    The leading token selects the speaking style. Inline ``<|emotion_N|>`` tags inside
-    ``phonemes`` are picked up by the tokenizer. ``ref_phonemes`` is unused.
+    A leading ``<|emotion_N|>`` tag for N=4..7 is moved into the style slot so it
+    uses the same global-conditioning position as the pretrained style token.
+    ``ref_phonemes`` is unused.
     """
     tps = config.text_prompt_start_token_id
     tpe = config.text_prompt_end_token_id
@@ -14,6 +19,7 @@ def build_prompt_2d(phonemes: str, ref_codes: Optional[torch.LongTensor], tokeni
     audio_pad = config.audio_pad_token_id
     n_vq = config.n_vq
     phone_ids = tokenizer.encode(phonemes, add_special_tokens=False)
+    style_token_id, phone_ids = split_leading_emotion(phone_ids, config, style_token_id)
     text_token_ids = [style_token_id, tps] + phone_ids + [tpe]
     T_text = len(text_token_ids)
     text_rows = torch.full((T_text, n_vq + 1), audio_pad, dtype=torch.long)

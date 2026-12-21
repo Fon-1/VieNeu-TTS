@@ -74,6 +74,12 @@ def save_adapter(peft_model, out_dir: str | Path, tokenizer=None) -> Path:
                 sd[f"{name}.{k}"] = v.detach().to("cpu").contiguous()
         save_file(sd, str(out / _EXTRA_FILE))
         (out / "extra_trainable.json").write_text(json.dumps(extras), encoding="utf-8")
+    from .emotion_offsets import save_emotion_speaker_offsets
+    save_emotion_speaker_offsets(base, out)
+    from .emotion_anchor_offsets import save_emotion_anchor_offsets
+    save_emotion_anchor_offsets(base, out)
+    from .contour import save_contour_proj
+    save_contour_proj(base, out)
     if tokenizer is not None:
         tokenizer.save_pretrained(str(out))
     return out
@@ -93,6 +99,12 @@ def load_adapter(model, adapter_dir: str | Path):
             raise RuntimeError(f"extra_trainable has unknown keys: {unexpected[:5]}")
     from .token_rows import load_token_rows
     load_token_rows(model, adapter_dir)
+    from .emotion_offsets import load_emotion_speaker_offsets
+    load_emotion_speaker_offsets(model, adapter_dir)
+    from .emotion_anchor_offsets import load_emotion_anchor_offsets
+    load_emotion_anchor_offsets(model, adapter_dir)
+    from .contour import load_contour_proj
+    load_contour_proj(model, adapter_dir)
     return peft_model
 
 

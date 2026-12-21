@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import threading
 import time
 from pathlib import Path
@@ -32,10 +33,12 @@ from typing import Generator, List, Optional, Tuple, Union
 
 import numpy as np
 
+from .emotion_split import split_leading_emotion
 from .rep_history import DEFAULT_REP_WINDOW, RepetitionHistory
 from vieneu_utils.core_utils import (
     BABBLE_MAX_RETRIES, CODEC_SAMPLES_PER_FRAME, pad_to_codec_frame,
     check_sampling, generate_with_retry, short_chunk_needs_guard,
+    warn_ref_duration,
 )
 import logging
 
@@ -53,6 +56,7 @@ _CODEC_FILES = [
 ]
 _MAX_REF_SECONDS = 8.0
 _STREAM_LEADIN_FRAMES = 4
+_DECODE_WINDOW = 25         # frames per streaming-codec call in _decode_codes (#241)
 
 
 class _Dev:
@@ -126,6 +130,10 @@ class OnnxV3LiteEngine:
         z = np.load(vd / "vieneu_v3_heads.npz")
         self.text_emb = z["text_emb"].astype(np.float32)            # (Vt, H)
         self.audio_emb = z["audio_emb"].astype(np.float32)          # (n_vq, Va, H)
+        self.emotion_spk_offsets = (z["emotion_spk_offsets"].astype(np.float32)
+                                    if "emotion_spk_offsets" in z else None)
+        self.emotion_anchor_offsets = (z["emotion_anchor_offsets"].astype(np.float32)
+                                       if "emotion_anchor_offsets" in z else None)
         if self.use_speaker_embedding and "xvec_w" in z:
             self.xvec_w = z["xvec_w"].astype(np.float32)            # (H, spk_dim)
             self.xvec_b = z["xvec_b"].astype(np.float32)            # (H,)
@@ -238,6 +246,46 @@ class OnnxV3LiteEngine:
         v = (v - v.mean()) / np.sqrt(v.var() + self.xvec_ln_eps)
         return (v * self.xvec_ln_w + self.xvec_ln_b).astype(np.float32)
 
+    def _emotion_token_id(self, phonemes: str) -> int:
+        match = re.search(r"<\|emotion_([4-7])\|>", phonemes or "")
+        if not match:
+            return 0
+        return int(self.cfg.get(f"emotion_{match.group(1)}_token_id", 8 + int(match.group(1))))
+
+    def _apply_emotion_speaker_offset(self, speaker_emb, phonemes: str, scale: float = 1.0):
+        if speaker_emb is None or self.emotion_spk_offsets is None or scale == 0:
+            return speaker_emb
+        token_id = self._emotion_token_id(phonemes)
+        if not token_id or token_id >= self.emotion_spk_offsets.shape[0]:
+            return speaker_emb
+        return np.asarray(speaker_emb, dtype=np.float32) + self.emotion_spk_offsets[token_id] * scale
+
+    def _apply_emotion_anchor_offset(self, anchor, phonemes: str, scale: float = 1.0):
+        if anchor is None or self.emotion_anchor_offsets is None or scale == 0:
+            return anchor
+        token_id = self._emotion_token_id(phonemes)
+        if not token_id or token_id >= self.emotion_anchor_offsets.shape[0]:
+            return anchor
+        return anchor + self.emotion_anchor_offsets[token_id] * scale
+
+    @staticmethod
+    def _check_emotion_scale(emotion_scale: float) -> float:
+        emotion_scale = float(emotion_scale)
+        if not math.isfinite(emotion_scale) or emotion_scale < 0:
+            raise ValueError("emotion_scale must be non-negative and finite")
+        return emotion_scale
+
+    @staticmethod
+    def _check_emotion_guidance(emotion_guidance: float) -> float:
+        emotion_guidance = float(emotion_guidance)
+        if not math.isfinite(emotion_guidance) or emotion_guidance < 0:
+            raise ValueError("emotion_guidance must be non-negative and finite")
+        return emotion_guidance
+
+    @staticmethod
+    def _without_leading_emotion(phonemes: str) -> str:
+        return re.sub(r"^\s*<\|emotion_[4-7]\|>\s*", "", phonemes or "", count=1)
+
     def _embed_rows(self, rows: np.ndarray, anchor: Optional[np.ndarray] = None) -> np.ndarray:
         """rows: (T, n_vq+1) int → (1, T, H) float32 (mirror _build_inputs_embeds)."""
         emb = self.text_emb[rows[:, 0]]                             # (T, H)
@@ -291,6 +339,7 @@ class OnnxV3LiteEngine:
 
     def _build_rows(self, phonemes: str, ref_codes: Optional[np.ndarray], style_id: int) -> np.ndarray:
         phone_ids = self.tokenizer.encode(phonemes, add_special_tokens=False).ids
+        style_id, phone_ids = split_leading_emotion(phone_ids, self.cfg, style_id)
         text_ids = [style_id, self.tps] + list(phone_ids) + [self.tpe]
         T = len(text_ids)
         rows = np.full((T, self.n_vq + 1), self.audio_pad, dtype=np.int64)
@@ -371,6 +420,7 @@ class OnnxV3LiteEngine:
                           ) -> Tuple[np.ndarray, Optional[np.ndarray]]:
         """Enroll a voice: trim → optional denoise → ``(speaker_emb, ref_codes)``."""
         wav, sr = self._load_mono(ref_audio, sr)                    # (n,) float32
+        warn_ref_duration(wav.shape[-1], sr, max_seconds, logging.getLogger("Vieneu.V3Turbo.ONNX"))
         if wav.shape[-1] > int(max_seconds * sr):
             wav = wav[: int(max_seconds * sr)]
         if denoise and self.denoiser is not None:
@@ -387,9 +437,12 @@ class OnnxV3LiteEngine:
               ref_audio=None, ref_text=None, ref_phonemes=None,
               temperature: float = 0.8, top_k: int = 25, top_p: float = 0.95,
               max_new_frames: int = 300, repetition_penalty: float = 1.2,
-              repetition_window: int = DEFAULT_REP_WINDOW, frame_cap: bool = True):
+              repetition_window: int = DEFAULT_REP_WINDOW, frame_cap: bool = True,
+              emotion_scale: float = 1.0, emotion_guidance: float = 1.0):
         temperature, top_k, top_p, repetition_penalty = check_sampling(
             temperature, top_k, top_p, repetition_penalty)
+        emotion_scale = self._check_emotion_scale(emotion_scale)
+        emotion_guidance = self._check_emotion_guidance(emotion_guidance)
         if ref_text is not None or ref_phonemes is not None:
             raise TypeError("Turbo does not condition on ref_text or ref_phonemes")
         if ref_codes is None and ref_audio is not None:
@@ -405,9 +458,18 @@ class OnnxV3LiteEngine:
         if not use_ref_codes:
             ref_codes = None
         style_id = self._resolve_style_id()
-        anchor = self._speaker_anchor(speaker_emb)
+        anchor = self._speaker_anchor(self._apply_emotion_speaker_offset(speaker_emb, phonemes, emotion_scale))
+        anchor = self._apply_emotion_anchor_offset(anchor, phonemes, emotion_scale)
         rows = self._build_rows(phonemes, ref_codes, style_id)
         prompt_embeds = self._embed_rows(rows, anchor)              # (1, T, H)
+        uncond_phonemes = self._without_leading_emotion(phonemes)
+        use_guidance = emotion_guidance != 1.0 and uncond_phonemes != phonemes
+        if use_guidance:
+            uncond_anchor = self._speaker_anchor(speaker_emb)
+            uncond_rows = self._build_rows(uncond_phonemes, ref_codes, style_id)
+            uncond_prompt_embeds = self._embed_rows(uncond_rows, uncond_anchor)
+            if uncond_prompt_embeds.shape[1] != prompt_embeds.shape[1]:
+                use_guidance = False
 
         def _gen_once() -> List[np.ndarray]:
             with self._lock:
@@ -416,11 +478,17 @@ class OnnxV3LiteEngine:
                 past_v = [pre[1 + self.L + i] for i in range(self.L)]
                 h = pre[0][:, -1]
                 Tprompt = prompt_embeds.shape[1]
+                if use_guidance:
+                    pre_u = self.sess_pre.run(None, {"inputs_embeds": uncond_prompt_embeds})
+                    past_k_u = [pre_u[1 + i] for i in range(self.L)]
+                    past_v_u = [pre_u[1 + self.L + i] for i in range(self.L)]
+                    h_u = pre_u[0][:, -1]
                 hist = RepetitionHistory(self.n_vq, repetition_window) if not math.isclose(repetition_penalty, 1.0) else None
                 frames: List[np.ndarray] = []
                 for t in range(max_new_frames):
+                    h_sample = h_u + emotion_guidance * (h - h_u) if use_guidance else h
                     codes, eos = self._acoustic_frame(
-                        h, temperature, top_k, top_p, repetition_penalty, hist,
+                        h_sample, temperature, top_k, top_p, repetition_penalty, hist,
                     )
                     frames.append(np.asarray(codes, dtype=np.int64))
                     if eos:
@@ -437,6 +505,16 @@ class OnnxV3LiteEngine:
                     h = out[0][:, 0]
                     past_k = [out[1 + i] for i in range(self.L)]
                     past_v = [out[1 + self.L + i] for i in range(self.L)]
+                    if use_guidance:
+                        se_u = self._embed_rows(slot[0], uncond_anchor)
+                        feed_u = {"inputs_embeds": se_u, "position_ids": np.array([[Tprompt + t]], np.int64)}
+                        for i in range(self.L):
+                            feed_u[f"past_k_{i}"] = past_k_u[i]
+                            feed_u[f"past_v_{i}"] = past_v_u[i]
+                        out_u = self.sess_dec.run(None, feed_u)
+                        h_u = out_u[0][:, 0]
+                        past_k_u = [out_u[1 + i] for i in range(self.L)]
+                        past_v_u = [out_u[1 + self.L + i] for i in range(self.L)]
             return frames
 
         return generate_with_retry(
@@ -482,7 +560,8 @@ class OnnxV3LiteEngine:
                      max_new_frames: int = 300, chunk_frames: int = 25,
                      repetition_penalty: float = 1.2,
                      repetition_window: int = DEFAULT_REP_WINDOW,
-                     frame_cap: bool = True) -> Generator[np.ndarray, None, None]:
+                     frame_cap: bool = True,
+                     emotion_scale: float = 1.0) -> Generator[np.ndarray, None, None]:
         """Native low-latency streaming: yields 48 kHz audio as frames are produced.
 
         Uses the MOSS streaming codec (decode_step), which is bit-exact to the full
@@ -491,6 +570,7 @@ class OnnxV3LiteEngine:
         """
         temperature, top_k, top_p, repetition_penalty = check_sampling(
             temperature, top_k, top_p, repetition_penalty)
+        emotion_scale = self._check_emotion_scale(emotion_scale)
         if phonemes is None:
             from vieneu_utils.phonemize_text import phonemize_text_with_emotions
             phonemes = phonemize_text_with_emotions(text)
@@ -501,7 +581,8 @@ class OnnxV3LiteEngine:
                              speaker_emb=speaker_emb, use_ref_codes=use_ref_codes,
                              temperature=temperature, top_k=top_k, top_p=top_p,
                              max_new_frames=max_new_frames, repetition_penalty=repetition_penalty,
-                             repetition_window=repetition_window, frame_cap=frame_cap)
+                             repetition_window=repetition_window, frame_cap=frame_cap,
+                             emotion_scale=emotion_scale)
             return
         if frame_cap:
             from vieneu_utils.core_utils import max_expected_frames
@@ -509,7 +590,8 @@ class OnnxV3LiteEngine:
         if not use_ref_codes:
             ref_codes = None
         style_id = self._resolve_style_id()
-        anchor = self._speaker_anchor(speaker_emb)
+        anchor = self._speaker_anchor(self._apply_emotion_speaker_offset(speaker_emb, phonemes, emotion_scale))
+        anchor = self._apply_emotion_anchor_offset(anchor, phonemes, emotion_scale)
         rows = self._build_rows(phonemes, ref_codes, style_id)
         prompt_embeds = self._embed_rows(rows, anchor)
 
@@ -581,6 +663,14 @@ class OnnxV3LiteEngine:
 
     # ── codec (MOSS ONNX) ──────────────────────────────────────────────────────
     def _decode_codes(self, codes: np.ndarray) -> np.ndarray:
+        # Prefer the streaming decoder in 25-frame windows: bit-exact to decode_full,
+        # but decode_full's memory grows much faster than the audio and ONNX Runtime
+        # keeps it after the call (30 s of audio: 9.4 GB vs 1.45 GB, and slower). #241
+        if self.sess_codec_step is not None and self._codec_stream_spec is not None and len(codes):
+            c = np.asarray(codes)
+            state = self._stream_new_state()
+            return np.concatenate([self._stream_decode(c[i:i + _DECODE_WINDOW], state)
+                                   for i in range(0, len(c), _DECODE_WINDOW)])
         c = np.asarray(codes, dtype=np.int32)[None]                # (1, T, n_vq) — codec wants int32
         lens = np.array([c.shape[1]], dtype=np.int32)
         out = self.sess_codec_dec.run(None, {"audio_codes": c, "audio_code_lengths": lens})

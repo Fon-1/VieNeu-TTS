@@ -164,7 +164,14 @@ class VieNeuV3TurboForTTS(PreTrainedModel):
         for emb, head in zip(self.audio_embeddings, self.audio_lm_heads):
             head.weight = emb.weight
 
-    def _build_inputs_embeds(self, input_ids: torch.LongTensor, speaker_emb: Optional[torch.Tensor]=None) -> torch.Tensor:
+    def get_input_embeddings(self):
+        return self.text_embeddings
+
+    def set_input_embeddings(self, value) -> None:
+        self.text_embeddings = value
+        self.semantic_backbone.embed_tokens = value
+
+    def _build_inputs_embeds(self, input_ids: torch.LongTensor, speaker_emb: Optional[torch.Tensor]=None, speaker_anchor_offset: Optional[torch.Tensor]=None) -> torch.Tensor:
         embeds = self.text_embeddings(input_ids[:, :, 0])
         for ch in range(self.config.n_vq):
             channel_ids = input_ids[:, :, ch + 1]
@@ -176,6 +183,8 @@ class VieNeuV3TurboForTTS(PreTrainedModel):
         # Add the speaker anchor (same vector on every row) when cloning a voice.
         if self.xvec_proj is not None and speaker_emb is not None:
             embeds = embeds + self.xvec_proj(speaker_emb.to(embeds.dtype)).unsqueeze(1)
+        if speaker_anchor_offset is not None:
+            embeds = embeds + speaker_anchor_offset.to(embeds.dtype).unsqueeze(1)
         return embeds
 
     @torch.no_grad()
